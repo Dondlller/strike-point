@@ -505,8 +505,8 @@ function buildViewGun(kind) {
   const handR = new THREE.Group(); handR.name = 'hand'; handR.position.set(.01, -.13, kind === 'deagle' ? .03 : .1); g.add(handR);
   const gloveR = new THREE.Mesh(new THREE.SphereGeometry(.045, 10, 8), gloveMat);
   gloveR.scale.set(.85, 1.15, 1.1); handR.add(gloveR);
-  const sleeveR = new THREE.Mesh(new THREE.CylinderGeometry(.046, .054, .24, 10), camoMat);
-  sleeveR.position.set(.09, -.24, .24); sleeveR.rotation.x = 1.25; sleeveR.scale.setScalar(.85); sleeveR.rotation.z = -.25; handR.add(sleeveR);
+  const sleeveR = new THREE.Mesh(new THREE.CylinderGeometry(.03, .037, .2, 10), camoMat);
+  sleeveR.position.set(.13, -.3, .3); sleeveR.rotation.x = 1.25; sleeveR.rotation.z = -.25; handR.add(sleeveR);
   if (kind !== 'deagle') {
     const handL = new THREE.Group(); handL.name = 'hand'; handL.position.set(-.01, -.075, -.36); g.add(handL);
     const gloveL = new THREE.Mesh(new THREE.SphereGeometry(.046, 10, 8), gloveMat);
@@ -515,8 +515,8 @@ function buildViewGun(kind) {
       const f = new THREE.Mesh(new THREE.CapsuleGeometry(.011, .035, 3, 6), gloveMat);
       f.position.set(-.032, .01, -.045 + i * .026); f.rotation.z = 1.15; handL.add(f);
     }
-    const sleeveL = new THREE.Mesh(new THREE.CylinderGeometry(.044, .052, .26, 10), camoMat);
-    sleeveL.position.set(-.13, -.22, .18); sleeveL.rotation.x = 1.15; sleeveL.rotation.z = .4; handL.add(sleeveL);
+    const sleeveL = new THREE.Mesh(new THREE.CylinderGeometry(.029, .036, .19, 10), camoMat);
+    sleeveL.position.set(-.16, -.28, .22); sleeveL.rotation.x = 1.15; sleeveL.rotation.z = .4; handL.add(sleeveL);
   }
   // clarão do disparo
   const flash = new THREE.Mesh(new THREE.PlaneGeometry(.34, .34),
@@ -524,11 +524,32 @@ function buildViewGun(kind) {
   flash.position.copy(muzzle.position); flash.position.z -= .06;
   g.add(flash);
   const flash2 = flash.clone(); flash2.rotation.z = Math.PI / 2; g.add(flash2);
-  return { group: g, mag, muzzle, flash, flash2, kind };
+  // deslocamento extra só no retrato (pistola é curta e ficaria no centro)
+  const portraitOffset = kind === 'deagle' ? { x: .055, y: -.06 } : kind === 'awp' ? { x: -.015, y: .01 } : { x: 0, y: 0 };
+  return { group: g, mag, muzzle, flash, flash2, kind, portraitOffset };
 }
 const gunRig = new THREE.Group();
-gunRig.position.set(.23, -.23, -.5);
-gunRig.scale.setScalar(.88);
+/* Layout responsivo da arma: no retrato o FOV horizontal encolhe muito
+   (aspecto ~0,46), então a arma recua, encolhe e vem p/ o centro-direita
+   p/ caber inteira no canto inferior direito sem cortar na borda.
+   Em paisagem/PC (aspecto >= 1,5) vale o layout original. */
+const gunLayout = { x: .23, y: -.23, z: -.5, scale: .88, adsY: -.155, portrait: 0 };
+let adsBlend = 0;
+function updateGunLayout() {
+  const aspect = innerWidth / Math.max(innerHeight, 1);
+  let t = clamp((aspect - .6) / .9, 0, 1); // 0 = retrato, 1 = paisagem/PC
+  t = t * t * (3 - 2 * t);
+  gunLayout.portrait = 1 - t;
+  gunLayout.x = lerp(.13, .23, t);
+  gunLayout.y = lerp(-.3, -.23, t);
+  gunLayout.z = lerp(-.75, -.5, t);
+  gunLayout.scale = lerp(.62, .88, t);
+  gunLayout.adsY = lerp(-.12, -.155, t);
+  gunRig.scale.setScalar(gunLayout.scale);
+}
+updateGunLayout();
+addEventListener('resize', updateGunLayout);
+gunRig.position.set(gunLayout.x, gunLayout.y, gunLayout.z);
 const gunFill = new THREE.PointLight(0xffd9b0, 4.2, 3);
 gunFill.position.set(.35, .25, .15);
 camera.add(gunFill);
@@ -1342,9 +1363,13 @@ function updatePlayer(dt, now) {
   player.recoil = Math.max(0, player.recoil - dt * .55);
   const vg = viewGuns[player.current];
   const adsT = player.aiming ? 1 : 0;
-  gunRig.position.x = lerp(gunRig.position.x, adsT ? 0 : .23, Math.min(1, dt * 12));
-  gunRig.position.y = lerp(gunRig.position.y, (adsT ? -.155 : -.23) + (keys.moving ? Math.sin(player.bobPhase * 2) * .006 : 0), Math.min(1, dt * 12));
-  gunRig.position.z = -.5 + player.recoil;
+  adsBlend = lerp(adsBlend, adsT, Math.min(1, dt * 12));
+  gunRig.position.x = lerp(gunRig.position.x, adsT ? 0 : gunLayout.x, Math.min(1, dt * 12));
+  gunRig.position.y = lerp(gunRig.position.y, (adsT ? gunLayout.adsY : gunLayout.y) + (keys.moving ? Math.sin(player.bobPhase * 2) * .006 : 0), Math.min(1, dt * 12));
+  gunRig.position.z = gunLayout.z + player.recoil;
+  vg.group.position.set(
+    vg.portraitOffset.x * gunLayout.portrait * (1 - adsBlend),
+    vg.portraitOffset.y * gunLayout.portrait * (1 - adsBlend), 0);
   gunRig.rotation.x = player.recoil * 1.5;
   gunRig.rotation.z = keys.moving ? Math.sin(player.bobPhase) * .012 : 0;
   if (player.reloadingUntil && vg.mag) {
@@ -1497,7 +1522,7 @@ function loop(now) {
     menuAngle += dt * .045;
     camera.position.set(Math.sin(menuAngle) * 3.2, 2.15 + Math.sin(now * .0004) * .18, 52);
     camera.rotation.set(-.03, Math.sin(menuAngle) * .16, 0);
-    gunRig.position.set(.23, -.23 + Math.sin(now * .0016) * .004, -.5);
+    gunRig.position.set(gunLayout.x, gunLayout.y + Math.sin(now * .0016) * .004, gunLayout.z);
     gunRig.rotation.set(0, 0, 0);
   }
   updateRemotes(dt, now);
