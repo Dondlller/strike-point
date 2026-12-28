@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>STRIKE POINT — FPS Online</title>
+<meta name="description" content="STRIKE POINT: FPS 3D online grátis no navegador, estilo Counter-Strike e Point Blank. Jogue no celular e no PC, sem baixar nada.">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+<script>window.THREE || document.write('<script src="vendor-three.min.js"><\/script>');</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <canvas id="minimap" width="150" height="150"></canvas>
+  <div id="place">PRAÇA DE TREINAMENTO<br><span>Setor B · Corredor Central</span></div>
+
+  <div id="scorebar">
+    <div class="team alpha">ALPHA <b id="scoreAlpha">0</b></div>
+    <div id="clock"><b id="timer">5:00</b><span id="roomChip">Sala GERAL</span></div>
+    <div class="team bravo"><b id="scoreBravo">0</b> BRAVO</div>
+  </div>
+
+  <div id="feed"></div>
+  <div id="connStatus" class="ok">● online</div>
+
+  <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
+  <div id="hitmarker">✕</div>
+  <div id="dmgVin"></div>
+  <div id="centerMsg"></div>
+
+  <div id="vitals">
+    <div class="vrow"><span class="plus">+</span><b id="hpNum">100</b><div class="bar"><i id="hpBar"></i></div></div>
+    <div class="vlabel">VIDA</div>
+    <div class="vrow small"><span class="shield">🛡</span><span>COLETE <b id="armorNum">100</b></span><div class="bar armor"><i id="armorBar"></i></div></div>
+    <div id="moneyRow">💵 <b id="money">$800</b> &nbsp; 💣 <b id="nades">1</b></div>
+  </div>
+
+  <div id="ammoBox">
+    <div><b id="ammoMag">30</b> <span id="ammoRes">/ 90</span> <span class="ammoLabel">MUNIÇÃO</span></div>
+    <div id="weaponName">M4A1 · AUTOMÁTICO</div>
+    <div id="reloadHint">Tecla R · Recarregar</div>
+    <div id="reloadBarWrap"><i id="reloadBar"></i></div>
+  </div>
+
+  <div id="topBtns">
+    <button id="soundBtn" title="Som (M)">🔊</button>
+    <button id="inviteBtn" title="Copiar convite da sala">🔗 Convite</button>
+    <button id="shopBtnHud" title="Loja (B)">🛒</button>
+  </div>
+
+  <!-- Controles de toque -->
+  <div id="touchUI" class="hidden">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+    <button id="fireBtn">🔥</button>
+    <button id="jumpBtn">⬆</button>
+    <button id="reloadBtn">⟳</button>
+    <button id="aimBtn">◎</button>
+    <button id="swapBtn">⇄</button>
+    <button id="nadeBtn">💣</button>
+  </div>
+</div>
+
+<!-- Loja -->
+<div id="shop" class="hidden">
+  <h2>🛒 LOJA <span id="shopMoney"></span></h2>
+  <div class="shopGrid">
+    <button data-buy="awp"><b>AWP</b><span>Sniper · 1 tiro, 1 abate</span><em>$4750</em></button>
+    <button data-buy="deagle"><b>Desert Eagle</b><span>Pistola pesada</span><em>$700</em></button>
+    <button data-buy="armor"><b>Colete</b><span>Restaura o colete p/ 100</span><em>$650</em></button>
+    <button data-buy="nade"><b>Granada HE</b><span>Explosiva (tecla G)</span><em>$300</em></button>
+  </div>
+  <button id="shopClose">Fechar (B)</button>
+</div>
+
+<!-- Menu -->
+<div id="menu">
+  <div class="menuCard">
+    <h1>STRIKE<span>POINT</span></h1>
+    <p class="sub">FPS online estilo CS 1.8 + Point Blank · celular e PC · sem baixar nada</p>
+    <label>Seu nick
+      <input id="nick" maxlength="18" placeholder="Ex.: AlemaoTec" autocomplete="off">
+    </label>
+    <label>Código da sala
+      <input id="roomCode" maxlength="16" placeholder="GERAL" autocomplete="off" autocapitalize="characters">
+    </label>
+    <button id="quickBtn" class="big">▶ ENTRAR RÁPIDO — SALA GERAL</button>
+    <button id="joinBtn" class="big alt">ENTRAR NA SALA</button>
+    <div class="menuRow">
+      <button id="soundBtnMenu">🔊 Som ligado</button>
+      <button id="copyInviteMenu">🔗 Copiar convite</button>
+    </div>
+    <p id="menuStatus"></p>
+    <div class="help">
+      <div><b>PC:</b> WASD andar · mouse mirar · clique atirar · R recarregar · B loja · G granada · Shift correr · Espaço pular</div>
+      <div><b>Celular:</b> joystick esquerdo · arrastar p/ mirar · 🔥 atirar · vire o aparelho deitado</div>
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="hidden">
+  <div class="menuCard small">
+    <h2>⏸ Pausado</h2>
+    <button id="resumeBtn" class="big">VOLTAR AO JOGO</button>
+    <button id="leaveBtn" class="big alt">SAIR DA SALA</button>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script src="game.js"></script>
+</body>
+</html>
