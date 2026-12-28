@@ -16,6 +16,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json',
+  '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json',
 };
 
 const server = http.createServer((req, res) => {

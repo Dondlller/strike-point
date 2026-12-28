@@ -44,3 +44,30 @@ npm test           # teste com 2 clientes WebSocket na mesma sala
   1/2/Q trocar de arma · M som.
 - **Celular:** joystick esquerdo · arrastar para mirar · 🔥 atirar ·
   ⬆ pular · ⟳ recarregar · ◎ mira · ⇄ trocar de arma · 💣 granada.
+
+## Créditos dos modelos 3D
+
+Tentamos usar modelos FPS do [Sketchfab](https://sketchfab.com/tags/fps):
+a busca pública da API encontra modelos CC0/CC BY baixáveis (ex.: "AR-15
+style rifle" de SpatialNeglect, CC BY; "Shipping containers" de
+SpatialNeglect, CC BY), mas o download pela API exige conta/token —
+sem autenticação, `GET https://api.sketchfab.com/v3/models/{uid}/download`
+responde **401 "Authentication credentials were not provided."**
+Não contornamos autenticação; usamos equivalentes livres CC0:
+
+| Arquivo | Modelo | Autor | Licença | Fonte |
+|---|---|---|---|---|
+| `public/models/swat.glb` | SWAT (animado) | Quaternius | CC0 1.0 | https://poly.pizza/m/Btfn3G5Xv4 |
+| `public/models/rifle.glb` | Assault Rifle | Quaternius | CC0 1.0 | https://poly.pizza/m/Bgvuu4CUMV |
+| `public/models/sniper.glb` | Sniper Rifle | Quaternius | CC0 1.0 | https://poly.pizza/m/TKaBjAEofL |
+| `public/models/pistol.glb` | Pistol | Quaternius | CC0 1.0 | https://poly.pizza/m/J3i9KDQ3kt |
+| `public/models/crate.glb` | Crate | Quaternius | CC0 1.0 | https://poly.pizza/m/3VGWnZPXmG |
+| `public/models/barrier.glb` | Barrier Large | Quaternius | CC0 1.0 | https://poly.pizza/m/gLbBiYwt7l |
+| `public/models/sandbags.glb` | Sack Trench | Quaternius | CC0 1.0 | https://poly.pizza/m/LW3jwpPfiN |
+| `public/models/barrel.glb` | Barrel | Quaternius | CC0 1.0 | https://poly.pizza/m/ONdghDBByN |
+
+O SWAT teve as animações não usadas removidas (restam Idle_Gun, Run, Walk,
+Gun_Shoot e Death) para carregar leve no celular. `public/vendor-gltf.js`
+é o GLTFLoader/SkeletonUtils do three.js r160 (licença MIT, three.js
+authors) adaptado para script global. Se um GLB falhar ao carregar, o jogo
+usa os modelos procedurais originais como fallback.
