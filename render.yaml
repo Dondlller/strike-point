@@ -1,0 +1,13 @@
+# Blueprint do Render — STRIKE POINT (plano gratuito)
+# No painel do Render: New > Blueprint > conecte este repositório.
+services:
+  - type: web
+    name: strike-point
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"

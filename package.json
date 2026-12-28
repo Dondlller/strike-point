@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.18.0"},"description":"STRIKE POINT — FPS 3D online de navegador estilo Counter-Strike 1.8 + Point Blank","engines":{"node":">=18"},"name":"strike-point","private":true,"scripts":{"start":"node server.js","test":"node test/ws-test.js"},"version":"1.0.0"}
