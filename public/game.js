@@ -254,6 +254,7 @@ sign('B', '#e65100', 30, 4.4, -22, Math.PI);
 sign('A', '#1565c0', -30, 4.4, 22, 0);
 
 /* Contêineres azuis, caixas, barreiras, sacos de areia, barris */
+const propPlacements = []; // props procedurais que serão trocados por modelos GLB quando carregarem
 function container(x, z, ry = 0) {
   const m = box(x, 1.45, z, 2.6, 2.9, 7.2, MAT.container, false);
   m.rotation.y = ry;
@@ -269,7 +270,8 @@ container(7.6, -40);
 container(7.6, 38);
 
 function crate(x, z, s = 1.5, y = null) {
-  box(x, (y === null ? s / 2 : y), z, s, s, s, MAT.wood);
+  const m = box(x, (y === null ? s / 2 : y), z, s, s, s, MAT.wood);
+  propPlacements.push({ kind: 'crate', obj: m, x, z, ry: 0, w: s, h: s, baseY: (y === null ? 0 : y - s / 2) });
 }
 crate(-6.8, 10); crate(-6.8, 11.7); crate(-6.8, 10.8, 1.3, 2.15);
 crate(6.6, -2); crate(6.6, -.3);
@@ -285,6 +287,7 @@ function barrier(x, z, ry = 0) {
   const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
   const hw = (2.6 * c + .7 * s) / 2, hd = (2.6 * s + .7 * c) / 2;
   colliders.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd });
+  propPlacements.push({ kind: 'barrier', obj: m, x, z, ry, w: 2.6, h: 1.3, baseY: 0 });
 }
 barrier(-6.9, 20); barrier(-6.9, 22.8);
 barrier(6.9, -12); barrier(-3.4, 0); barrier(3.4, 0);
@@ -304,12 +307,15 @@ function sandbags(x, z, ry = 0) {
   g.position.set(x, 0, z); g.rotation.y = ry;
   scene.add(g);
   colliders.push({ minX: x - 1.5, maxX: x + 1.5, minZ: z - .55, maxZ: z + .55 });
+  propPlacements.push({ kind: 'sandbags', obj: g, x, z, ry, w: 3, h: 1.05, baseY: 0 });
 }
 sandbags(-6.6, 5); sandbags(6.6, -20); sandbags(-6.6, -34);
 sandbags(32, 20, Math.PI / 2); sandbags(-32, -20, Math.PI / 2);
 
-for (const [x, z] of [[5.9, 11], [6.7, 11.2], [-5.9, -8], [29, 2], [-29, -2], [5.9, 42], [-5.9, -42]])
-  cyl(x, .55, z, .42, 1.1, MAT.rust);
+for (const [x, z] of [[5.9, 11], [6.7, 11.2], [-5.9, -8], [29, 2], [-29, -2], [5.9, 42], [-5.9, -42]]) {
+  const m = cyl(x, .55, z, .42, 1.1, MAT.rust);
+  propPlacements.push({ kind: 'barrel', obj: m, x, z, ry: Math.random() * 3, w: .84, h: 1.1, baseY: 0 });
+}
 
 /* Postes de luz, árvores, skyline distante */
 function lamp(x, z) {
@@ -496,13 +502,13 @@ function buildViewGun(kind) {
     muzzle = new THREE.Object3D(); muzzle.position.set(0, .008, long ? -1 : -.76); g.add(muzzle);
   }
   // mãos com luva + mangas camufladas
-  const handR = new THREE.Group(); handR.position.set(.01, -.13, kind === 'deagle' ? .03 : .1); g.add(handR);
+  const handR = new THREE.Group(); handR.name = 'hand'; handR.position.set(.01, -.13, kind === 'deagle' ? .03 : .1); g.add(handR);
   const gloveR = new THREE.Mesh(new THREE.SphereGeometry(.045, 10, 8), gloveMat);
   gloveR.scale.set(.85, 1.15, 1.1); handR.add(gloveR);
   const sleeveR = new THREE.Mesh(new THREE.CylinderGeometry(.046, .054, .24, 10), camoMat);
   sleeveR.position.set(.09, -.24, .24); sleeveR.rotation.x = 1.25; sleeveR.scale.setScalar(.85); sleeveR.rotation.z = -.25; handR.add(sleeveR);
   if (kind !== 'deagle') {
-    const handL = new THREE.Group(); handL.position.set(-.01, -.075, -.36); g.add(handL);
+    const handL = new THREE.Group(); handL.name = 'hand'; handL.position.set(-.01, -.075, -.36); g.add(handL);
     const gloveL = new THREE.Mesh(new THREE.SphereGeometry(.046, 10, 8), gloveMat);
     gloveL.scale.set(.9, .8, 1.35); handL.add(gloveL);
     for (let i = 0; i < 4; i++) {
@@ -598,13 +604,142 @@ function buildSoldier(team, name) {
   helmet.position.y = .13; helmet.castShadow = true; headG.add(helmet);
   part(headG, 0, .16, -.13, .2, .05, .1, vest);              // aba do capacete
   part(headG, 0, .08, -.14, .19, .06, .03, gunDark);         // óculos
+  const procParts = [...root.children];
   root.add(nameSprite(name, team));
   const ring = new THREE.Mesh(new THREE.RingGeometry(.42, .52, 24),
     new THREE.MeshBasicMaterial({ color: team === 'alpha' ? 0x42a5f5 : 0xff9800, transparent: true, opacity: .75, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = .03;
   root.add(ring);
-  return { root, legs, torso, armR, armL, headG, phase: Math.random() * 6 };
+  return { root, legs, torso, armR, armL, headG, procParts, team, phase: Math.random() * 6, mixer: null, actions: null, currentAction: null };
 }
+
+
+/* ================= Modelos 3D livres (GLB) =================
+   Sketchfab exige conta/token p/ download (API responde 401 sem autenticação),
+   então usamos equivalentes CC0 do Poly Pizza/Quaternius. Créditos no menu/README.
+   Se um GLB falhar, o modelo procedural continua visível (fallback). */
+const MODEL_FILES = {
+  rifle: 'models/rifle.glb', sniper: 'models/sniper.glb', pistol: 'models/pistol.glb',
+  swat: 'models/swat.glb', crate: 'models/crate.glb', barrier: 'models/barrier.glb',
+  sandbags: 'models/sandbags.glb', barrel: 'models/barrel.glb',
+};
+const modelTemplates = {}; // kind -> {scene, animations}
+function normalizeModel(obj, targetH) {
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const scale = targetH / Math.max(size.y, .0001);
+  obj.scale.setScalar(scale);
+  obj.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+  const wrap = new THREE.Group();
+  wrap.add(obj);
+  wrap.userData.size = size.multiplyScalar(scale);
+  obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return wrap;
+}
+function cloneModel(kind) {
+  const t = modelTemplates[kind];
+  if (!t) return null;
+  return THREE.SkeletonUtils && t.animations.length
+    ? THREE.SkeletonUtils.clone(t.scene)
+    : t.scene.clone(true);
+}
+function applyPropModels() {
+  for (const pl of propPlacements) {
+    const raw = cloneModel(pl.kind);
+    if (!raw) continue;
+    const wrap = normalizeModel(raw, pl.h);
+    if (wrap.userData.size.x > 0) wrap.scale.x = pl.w / wrap.userData.size.x; // largura = collider
+    wrap.position.set(pl.x, pl.baseY, pl.z);
+    wrap.rotation.y = pl.ry;
+    scene.add(wrap);
+    pl.obj.visible = false;
+  }
+}
+function applyViewGunModels() {
+  const conf = { m4: ['rifle', .92], awp: ['sniper', 1.18], deagle: ['pistol', .42] };
+  for (const kind in conf) {
+    const [model, len] = conf[kind];
+    const raw = cloneModel(model);
+    if (!raw) continue;
+    const box = new THREE.Box3().setFromObject(raw);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const scale = len / Math.max(size.x, size.z, .0001);
+    raw.scale.setScalar(scale);
+    raw.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
+    const wrap = new THREE.Group();
+    wrap.add(raw);
+    wrap.rotation.y = Math.PI / 2; // cano (+x do modelo) aponta p/ -z (frente)
+    wrap.position.set(0, kind === 'deagle' ? -.01 : .005, kind === 'awp' ? -.22 : -.14);
+    const vg = viewGuns[kind];
+    for (const child of [...vg.group.children]) {
+      if (child.name !== 'hand' && child !== vg.flash && child !== vg.flash2) child.visible = false;
+    }
+    vg.group.add(wrap);
+    vg.glb = wrap;
+  }
+}
+function attachSoldierModel(soldier) {
+  if (soldier.mixer || !modelTemplates.swat) return;
+  const raw = cloneModel('swat');
+  if (!raw) return;
+  // tinge o uniforme pela cor do time
+  const tint = new THREE.Color(soldier.team === 'alpha' ? 0x5b7fa6 : 0xa67c52);
+  raw.traverse((o) => {
+    if (o.isMesh && o.material) {
+      o.material = o.material.clone();
+      if (o.material.name && o.material.name.startsWith('Swat')) o.material.color.lerp(tint, .55);
+    }
+  });
+  // o SWAT já vem em metros (~1,75 m, pés no y=0); Box3 de skinned mesh não é confiável
+  const wrap = new THREE.Group();
+  wrap.add(raw);
+  wrap.scale.setScalar(1.04);
+  wrap.rotation.y = Math.PI; // modelo olha p/ +z; no jogo a frente é -z
+  raw.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  soldier.root.add(wrap);
+  for (const part of soldier.procParts) part.visible = false;
+  // rifle GLB nas mãos (frente do tronco)
+  const rifleRaw = cloneModel('rifle');
+  if (rifleRaw) {
+    const rb = new THREE.Box3().setFromObject(rifleRaw);
+    const rs = rb.getSize(new THREE.Vector3());
+    const rc = rb.getCenter(new THREE.Vector3());
+    const rScale = .78 / Math.max(rs.x, rs.z, .0001);
+    rifleRaw.scale.setScalar(rScale);
+    rifleRaw.position.set(-rc.x * rScale, -rc.y * rScale, -rc.z * rScale);
+    const rifleWrap = new THREE.Group();
+    rifleWrap.add(rifleRaw);
+    rifleWrap.rotation.y = Math.PI / 2;
+    rifleWrap.position.set(.1, 1.28, -.38);
+    soldier.root.add(rifleWrap);
+  }
+  const mixer = new THREE.AnimationMixer(raw);
+  const byName = {};
+  for (const clip of modelTemplates.swat.animations) {
+    byName[clip.name.split('|').pop()] = mixer.clipAction(clip);
+  }
+  soldier.mixer = mixer;
+  soldier.actions = byName;
+  soldier.currentAction = byName.Idle_Gun || byName.Walk || null;
+  if (soldier.currentAction) soldier.currentAction.play();
+}
+function loadModels() {
+  if (!THREE.GLTFLoader) return;
+  const loader = new THREE.GLTFLoader();
+  const jobs = Object.entries(MODEL_FILES).map(([kind, url]) =>
+    loader.loadAsync(url)
+      .then((g) => { modelTemplates[kind] = { scene: g.scene, animations: g.animations || [] }; })
+      .catch((e) => console.warn('Modelo não carregou (fallback procedural):', kind, e && e.message)));
+  Promise.allSettled(jobs).then(() => {
+    try { applyPropModels(); } catch (e) { console.warn('props GLB', e); }
+    try { applyViewGunModels(); } catch (e) { console.warn('arma GLB', e); }
+    for (const r of remotes.values()) { try { attachSoldierModel(r.soldier); } catch (e) { console.warn('soldado GLB', e); } }
+    console.log('Modelos GLB carregados:', Object.keys(modelTemplates).join(', '));
+  });
+}
+loadModels();
 
 /* ================= Estado do jogador / armas ================= */
 const WEAPONS = {
@@ -740,6 +875,7 @@ function handleMsg(m) {
       let r = remotes.get(p.id);
       if (!r) {
         const soldier = buildSoldier(p.team, p.name);
+        try { attachSoldierModel(soldier); } catch (e) { console.warn('soldado GLB', e); }
         soldier.root.position.set(p.x, p.y, p.z);
         scene.add(soldier.root);
         r = { data: p, soldier, tx: p.x, ty: p.y, tz: p.z, tyaw: p.yaw };
@@ -1242,6 +1378,16 @@ function updateRemotes(dt, now) {
     s.root.rotation.y += dy * Math.min(1, dt * 10);
     const speed = Math.hypot(s.root.position.x - px, s.root.position.z - pz) / Math.max(dt, .001);
     const running = r.data.moving && speed > .4;
+    if (s.mixer) {
+      const want = !r.data.alive ? s.actions.Death : running ? (s.actions.Run || s.actions.Walk) : s.actions.Idle_Gun;
+      if (want && want !== s.currentAction) {
+        want.reset().fadeIn(.18).play();
+        if (s.currentAction) s.currentAction.fadeOut(.18);
+        s.currentAction = want;
+      }
+      s.mixer.update(dt);
+      continue;
+    }
     s.phase += dt * (running ? 10.5 : 2);
     const swing = running ? Math.sin(s.phase) * .75 : 0;
     s.legs[0].rotation.x = swing;

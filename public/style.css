@@ -126,3 +126,5 @@ button.big:active{transform:scale(.985)}
   .menuCard h1{font-size:30px}
   .help{display:none}
 }
+
+.credits{font-size:11px;opacity:.65;margin:10px 0 0;line-height:1.45}
