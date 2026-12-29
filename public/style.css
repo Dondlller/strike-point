@@ -100,6 +100,13 @@ button.big:active{transform:scale(.985)}
 .menuRow{display:flex;gap:9px;margin-top:11px}
 .menuRow button{flex:1;padding:10px;border-radius:9px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;font-weight:700}
 #menuStatus{min-height:18px;text-align:center;font-size:13px;color:#ffcc80;font-weight:600}
+.skinPick{margin-bottom:11px}
+.skinPick>span{display:block;font-size:12px;font-weight:700;letter-spacing:.08em;margin-bottom:6px}
+.skinGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.skinGrid button{padding:9px 2px;border-radius:9px;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.07);color:#fff;font-size:19px;line-height:1.15}
+.skinGrid button b{display:block;font-size:11px;margin-top:2px}
+.skinGrid button small{display:block;font-size:9.5px;opacity:.75}
+.skinGrid button.sel{border-color:#ffb74d;background:rgba(251,140,0,.28);box-shadow:0 0 0 1px #ffb74d inset}
 .help{font-size:11.5px;opacity:.82;line-height:1.55;border-top:1px solid rgba(255,255,255,.16);padding-top:10px;margin-top:6px}
 #shop{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:11;background:rgba(12,16,22,.94);border:1px solid rgba(255,183,77,.5);border-radius:14px;padding:18px;width:min(480px,94vw)}
 #shop h2{margin:0 0 12px;font-size:20px}
@@ -147,7 +154,14 @@ button.big:active{transform:scale(.985)}
   #toast{bottom:64px;font-size:12px;max-width:70vw;text-align:center}
   .menuCard{padding:14px 18px}
   .menuCard h1{font-size:30px}
-  .help{display:none}
+  .skinPick{margin-bottom:11px}
+.skinPick>span{display:block;font-size:12px;font-weight:700;letter-spacing:.08em;margin-bottom:6px}
+.skinGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.skinGrid button{padding:9px 2px;border-radius:9px;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.07);color:#fff;font-size:19px;line-height:1.15}
+.skinGrid button b{display:block;font-size:11px;margin-top:2px}
+.skinGrid button small{display:block;font-size:9.5px;opacity:.75}
+.skinGrid button.sel{border-color:#ffb74d;background:rgba(251,140,0,.28);box-shadow:0 0 0 1px #ffb74d inset}
+.help{display:none}
 }
 
 .credits{font-size:11px;opacity:.65;margin:10px 0 0;line-height:1.45}
