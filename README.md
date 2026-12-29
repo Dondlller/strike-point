@@ -101,3 +101,27 @@ para todos; a escolha fica salva no aparelho e vai no convite `#mapa=`):
   autenticação), então o modelo em si não foi utilizado. Os dois mapas têm
   o mesmo layout jogável (viela/avenida central, laterais e travessas),
   então spawns, rotas dos bots e colisões funcionam igual nos dois.
+
+
+## Contas de jogador
+
+O menu tem cadastro/login com usuário e senha. A senha nunca é guardada
+em texto puro: o servidor usa **scrypt com salt aleatório** por conta, e
+a sessão é um token aleatório (no arquivo fica só o SHA-256 do token,
+com validade de 30 dias). Há limite de tentativas de login por IP+usuário.
+Quem entra logado joga com o nick da conta; visitante continua podendo
+jogar com qualquer nick, sem conta.
+
+**Aviso importante:** as contas ficam num arquivo local (`accounts.json`)
+no servidor. No plano grátis do Render o disco é **temporário**, então as
+contas podem ser apagadas a cada novo deploy/reinício do serviço. Não é
+um banco de dados permanente — para contas definitivas seria preciso um
+banco externo.
+
+## Qualidade gráfica e som
+
+No PC o padrão é qualidade **Alta** (resolução cheia, sombras grandes,
+texturas nítidas), reduzindo automaticamente só se o FPS cair. No celular
+o padrão é Automático leve. Dá para trocar em Configurações
+(Automático/Alta/Leve), junto com sensibilidade de mouse/toque e volumes.
+Segurar **TAB** mostra o placar com abates, mortes e ping de todos.

@@ -6,6 +6,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
@@ -19,8 +20,126 @@ const MIME = {
   '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json',
 };
 
+/* ---------------- Contas de jogador ----------------
+ * Senha nunca em texto puro: scrypt com salt aleatório por conta.
+ * Sessão: token aleatório de 32 bytes; no arquivo guardamos só o
+ * SHA-256 do token, com validade de 30 dias. O arquivo fica no disco
+ * do servidor — no plano grátis do Render o disco é temporário, então
+ * as contas podem resetar num novo deploy (avisado no README e no jogo).
+ * Nada de senha/hash sai daqui para o cliente. */
+const ACCOUNTS_FILE = process.env.ACCOUNTS_FILE || path.join(__dirname, 'accounts.json');
+const accounts = { users: {}, sessions: {} };
+try {
+  const raw = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8'));
+  if (raw && raw.users && raw.sessions) { accounts.users = raw.users; accounts.sessions = raw.sessions; }
+} catch (e) { /* primeiro uso: começa vazio */ }
+let saveTimer = null;
+function saveAccounts() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      const tmp = ACCOUNTS_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(accounts), { mode: 0o600 });
+      fs.renameSync(tmp, ACCOUNTS_FILE);
+    } catch (e) { console.warn('Não salvou contas:', e.message); }
+  }, 60);
+}
+const USERNAME_RE = /^[A-Za-z0-9_.-]{3,18}$/;
+function cleanUsername(v) {
+  const u = String(v || '').trim();
+  return USERNAME_RE.test(u) ? u : null;
+}
+function hashPassword(password, salt) {
+  return crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex');
+}
+function tokenHash(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+function makeSession(username) {
+  const token = crypto.randomBytes(32).toString('hex');
+  accounts.sessions[tokenHash(token)] = { username, expires: Date.now() + 30 * 24 * 3600 * 1000 };
+  saveAccounts();
+  return token;
+}
+function userForToken(token) {
+  if (!token || typeof token !== 'string' || token.length > 200) return null;
+  const sess = accounts.sessions[tokenHash(token)];
+  if (!sess) return null;
+  if (sess.expires < Date.now()) { delete accounts.sessions[tokenHash(token)]; saveAccounts(); return null; }
+  return accounts.users[sess.username.toLowerCase()] ? sess.username : null;
+}
+/* limite de tentativas por IP+usuário (força bruta) */
+const authAttempts = new Map();
+function authLimited(key) {
+  const now = Date.now();
+  const rec = authAttempts.get(key);
+  if (!rec || now - rec.first > 10 * 60 * 1000) { authAttempts.set(key, { first: now, n: 1 }); return false; }
+  rec.n++;
+  return rec.n > 12;
+}
+function readJsonBody(req, cb) {
+  let body = '';
+  req.on('data', (chunk) => { body += chunk; if (body.length > 8192) req.destroy(); });
+  req.on('end', () => {
+    try { cb(JSON.parse(body || '{}')); } catch (e) { cb(null); }
+  });
+  req.on('error', () => cb(null));
+}
+function jsonRes(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+function handleAuth(req, res, url) {
+  const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  if (url === '/api/me' && req.method === 'GET') {
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    const username = userForToken(token);
+    return jsonRes(res, username ? 200 : 401, username ? { ok: true, username } : { ok: false, error: 'Sessão expirada' });
+  }
+  if (req.method !== 'POST') return jsonRes(res, 405, { ok: false, error: 'Método não permitido' });
+  readJsonBody(req, (body) => {
+    if (!body) return jsonRes(res, 400, { ok: false, error: 'Dados inválidos' });
+    if (url === '/api/logout') {
+      const token = String(body.token || '');
+      if (token) { delete accounts.sessions[tokenHash(token)]; saveAccounts(); }
+      return jsonRes(res, 200, { ok: true });
+    }
+    const username = cleanUsername(body.username);
+    const password = String(body.password || '');
+    if (!username) return jsonRes(res, 400, { ok: false, error: 'Usuário: 3 a 18 letras, números, _ . ou -' });
+    if (password.length < 6 || password.length > 72)
+      return jsonRes(res, 400, { ok: false, error: 'Senha: de 6 a 72 caracteres' });
+    const key = ip + '|' + username.toLowerCase();
+    if (authLimited(key)) return jsonRes(res, 429, { ok: false, error: 'Muitas tentativas. Espera alguns minutos.' });
+    const id = username.toLowerCase();
+    if (url === '/api/register') {
+      if (accounts.users[id]) return jsonRes(res, 409, { ok: false, error: 'Esse usuário já existe. Tenta entrar.' });
+      const salt = crypto.randomBytes(16).toString('hex');
+      accounts.users[id] = {
+        username, salt, hash: hashPassword(password, salt),
+        createdAt: new Date().toISOString(), kills: 0, deaths: 0,
+      };
+      const token = makeSession(username);
+      return jsonRes(res, 201, { ok: true, username, token });
+    }
+    if (url === '/api/login') {
+      const user = accounts.users[id];
+      // mesmo custo com usuário inexistente (não vaza quem tem conta)
+      const salt = user ? user.salt : '00000000000000000000000000000000';
+      const candidate = Buffer.from(hashPassword(password, salt), 'hex');
+      const expected = Buffer.from(user ? user.hash : '0'.repeat(128), 'hex');
+      const ok = !!user && candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
+      if (!ok) return jsonRes(res, 401, { ok: false, error: 'Usuário ou senha errados' });
+      const token = makeSession(user.username);
+      return jsonRes(res, 200, { ok: true, username: user.username, token });
+    }
+    return jsonRes(res, 404, { ok: false, error: 'Não encontrado' });
+  });
+}
+
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (url.startsWith('/api/')) return handleAuth(req, res, url);
   if (url === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     return res.end('ok');
@@ -110,7 +229,7 @@ function spawnPos(room, team) {
   const [x, z] = list[Math.floor(Math.random() * list.length)];
   return { x: x + (Math.random() * 2 - 1), z: z + (Math.random() * 2 - 1) };
 }
-const SKINS = ['swat', 'camo', 'desert', 'specops'];
+const SKINS = ['swat', 'camo', 'desert', 'specops', 'morador', 'motoqueiro', 'policial'];
 function cleanSkin(v) { return SKINS.includes(v) ? v : 'camo'; }
 function makeBot(room, team) {
   const id = 'b' + (nextId++);
@@ -148,6 +267,8 @@ function publicState(e) {
     hp: Math.max(0, Math.round(e.hp)), armor: Math.max(0, Math.round(e.armor)),
     alive: e.alive, weapon: e.weapon, moving: e.moving ? 1 : 0,
     kills: e.kills, deaths: e.deaths,
+    ping: e.bot ? null : (typeof e.ping === 'number' ? e.ping : null),
+    account: !!e.account,
   };
 }
 function broadcast(room, obj) {
@@ -170,6 +291,14 @@ function applyDamage(room, attacker, victim, dmg, headshot, weapon) {
     victim.hp = 0; victim.alive = false; victim.deaths++;
     victim.respawnAt = Date.now() + 3000;
     attacker.kills++;
+    let statsDirty = false;
+    if (attacker.account && accounts.users[attacker.name.toLowerCase()]) {
+      accounts.users[attacker.name.toLowerCase()].kills++; statsDirty = true;
+    }
+    if (victim.account && accounts.users[victim.name.toLowerCase()]) {
+      accounts.users[victim.name.toLowerCase()].deaths++; statsDirty = true;
+    }
+    if (statsDirty) saveAccounts();
     room.score[attacker.team]++;
     broadcast(room, {
       t: 'kill', killer: attacker.name, killerId: attacker.id, killerTeam: attacker.team,
@@ -284,9 +413,11 @@ wss.on('connection', (ws) => {
       if (!room) { room = makeRoom(code, m.map); rooms.set(code, room); }
       const team = humanCount(room, 'alpha') <= humanCount(room, 'bravo') ? 'alpha' : 'bravo';
       const s = spawnPos(room, team);
+      const accountUser = userForToken(m.token);
       me = {
         id: 'p' + (nextId++), ws, bot: false, team,
-        name: cleanName(m.name), skin: cleanSkin(m.skin),
+        account: !!accountUser, ping: null,
+        name: accountUser || cleanName(m.name), skin: cleanSkin(m.skin),
         x: s.x, y: 0, z: s.z, yaw: team === 'alpha' ? 0 : Math.PI, pitch: 0,
         hp: 100, armor: 100, alive: true, weapon: 'm4', moving: 0,
         kills: 0, deaths: 0, respawnAt: 0,
@@ -297,6 +428,7 @@ wss.on('connection', (ws) => {
         t: 'welcome', id: me.id, team, room: code, map: room.map,
         x: me.x, z: me.z, yaw: me.yaw,
         score: room.score, endsAt: room.endsAt, humans: room.players.size,
+        name: me.name, account: me.account,
       }));
       broadcast(room, { t: 'join', name: me.name, team, humans: room.players.size, map: room.map });
       return;
@@ -311,6 +443,7 @@ wss.on('connection', (ws) => {
       me.moving = m.moving ? 1 : 0;
       if (typeof m.weapon === 'string') me.weapon = m.weapon.slice(0, 12);
       if (typeof m.armor === 'number') me.armor = Math.max(0, Math.min(100, m.armor));
+      if (typeof m.ping === 'number' && m.ping >= 0 && m.ping < 5000) me.ping = Math.round(m.ping);
     } else if (m.t === 'shot') {
       broadcast(room, { t: 'shot', id: me.id, x: me.x, z: me.z, weapon: String(m.weapon || 'm4').slice(0, 12) });
     } else if (m.t === 'hit') {
@@ -332,7 +465,7 @@ wss.on('connection', (ws) => {
         if (d < 7) applyDamage(room, me, e, 70 * (1 - d / 7) + 8, false, 'granada');
       }
     } else if (m.t === 'ping') {
-      ws.send(JSON.stringify({ t: 'pong' }));
+      ws.send(JSON.stringify({ t: 'pong', ts: m.ts || null }));
     }
   });
   ws.on('close', () => {
