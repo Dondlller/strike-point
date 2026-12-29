@@ -10,6 +10,31 @@
 <script>window.THREE || document.write('<script src="vendor-three.min.js"><\/script>');</script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.4 9.3-8 11C7.4 20.3 4 16 4 11V5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 5.2l5 1.9V11c0 3.4-2.1 6.4-5 7.8C9.1 17.4 7 14.4 7 11V7.1z" fill="currentColor" opacity=".35"/></symbol>
+<symbol id="i-diamond" viewBox="0 0 24 24"><path d="M12 2l7 10-7 10L5 12z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 6l3.5 6L12 18 8.5 12z" fill="currentColor"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="currentColor" stroke-width="2"/></symbol>
+<symbol id="i-cross" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="currentColor"/></symbol>
+<symbol id="i-money" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 9.5h.01M18.5 14.5h.01" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+<symbol id="i-nade" viewBox="0 0 24 24"><circle cx="11" cy="14" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 7V4h5M13.5 4v3M8 10.5c2 1.6 4 1.6 6 0M7.6 17.5c2.2-1.5 4.6-1.5 6.8 0" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-flash" viewBox="0 0 24 24"><path d="M13 2L5 13h5l-1.5 9L18 10h-5.5z" fill="currentColor"/></symbol>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l6 5V4L8 9z" fill="currentColor"/><path d="M17 8.5a5 5 0 010 7M19.5 6a8.5 8.5 0 010 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l6 5V4L8 9z" fill="currentColor"/><path d="M17 9l6 6M23 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a5 5 0 007.1 0l2.4-2.4a5 5 0 00-7.1-7.1L11 5.9M14 10a5 5 0 00-7.1 0L4.5 12.4a5 5 0 007.1 7.1L13 18.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-cart" viewBox="0 0 24 24"><path d="M2 3h3l2.6 12.5A2 2 0 009.6 17H18a2 2 0 001.95-1.57L21.6 7H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="21" r="1.6" fill="currentColor"/><circle cx="18" cy="21" r="1.6" fill="currentColor"/></symbol>
+<symbol id="i-fire" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/></symbol>
+<symbol id="i-jump" viewBox="0 0 24 24"><path d="M12 20V6M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 22h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+<symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.34-5.66M20 3v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 7h13M13 3l4 4-4 4M20 17H7M11 13l-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-helmet" viewBox="0 0 24 24"><path d="M4 16a8 8 0 0116 0v2H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2 20h20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M12 8v8M7.5 10.5c1 2 2.6 3 4.5 3s3.5-1 4.5-3" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+<symbol id="i-skull" viewBox="0 0 24 24"><path d="M12 2a8 8 0 00-8 8c0 3 1.6 5 4 6v4h8v-4c2.4-1 4-3 4-6a8 8 0 00-8-8z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8.6" cy="11" r="1.9" fill="currentColor"/><circle cx="15.4" cy="11" r="1.9" fill="currentColor"/><path d="M10 20v-3M14 20v-3M12 14.5l-1 2h2z" stroke="currentColor" stroke-width="1.7" fill="currentColor"/></symbol>
+<symbol id="i-desert" viewBox="0 0 24 24"><circle cx="17" cy="6" r="3" fill="currentColor"/><path d="M2 19c4-5 8-6 12-3 3 2.2 5.5 2.6 8 1v5H2z" fill="currentColor" opacity=".85"/><path d="M6 15V9M6 11H3.8M6 12.5h2.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></symbol>
+<symbol id="i-city" viewBox="0 0 24 24"><path d="M4 21V8h7v13M11 21V3h9v18M2 21h20" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6.5 11h.01M6.5 15h.01M14.5 7h.01M17 7h.01M14.5 11h.01M17 11h.01M14.5 15h.01M17 15h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+<symbol id="i-houses" viewBox="0 0 24 24"><path d="M3 11l5-5 5 5v9H3zM12 13l4.5-4L21 13v7h-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M6.5 20v-5h3v5M15.5 20v-4h2.5v4" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h4v16H7zM14 4h4v16h-4z" fill="currentColor"/></symbol>
+<symbol id="i-rifle" viewBox="0 0 24 24"><path d="M1 13h9l2-3h4l1 2h6v2h-5l-1.5 3H14l1-3H9l-1.5 4H5l1-4H1z" fill="currentColor"/></symbol>
+</defs></svg>
 <canvas id="game"></canvas>
 
 <!-- HUD -->
@@ -18,17 +43,17 @@
   <div id="place">PRAÇA DE TREINAMENTO<br><span>Setor B · Corredor Central</span></div>
 
   <div id="scorebar">
-    <div class="team alpha"><span class="teamIcon">🛡</span>ALPHA <b id="scoreAlpha">0</b></div>
+    <div class="team alpha"><span class="teamIcon"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></span>ALPHA <b id="scoreAlpha">0</b></div>
     <div id="clock"><b id="timer">5:00</b><span id="roundChip">Rodada 1</span><span id="roomChip">Sala GERAL</span></div>
-    <div class="team bravo"><b id="scoreBravo">0</b> BRAVO<span class="teamIcon">◆</span></div>
+    <div class="team bravo"><b id="scoreBravo">0</b> BRAVO<span class="teamIcon"><svg class="ic" aria-hidden="true"><use href="#i-diamond"/></svg></span></div>
   </div>
   <div id="scoreProg"><i id="scoreProgFill"></i></div>
 
   <div id="feed"></div>
-  <div id="objective">Objetivo: Controlar o Setor B <span>◎</span></div>
-  <div id="distMarker" class="hidden"><i>◆</i><span id="distText">18 m</span></div>
+  <div id="objective">Objetivo: Controlar o Setor B <svg class="ic objIc" aria-hidden="true"><use href="#i-target"/></svg></div>
+  <div id="distMarker" class="hidden"><svg class="ic distIc" aria-hidden="true"><use href="#i-diamond"/></svg><span id="distText">18 m</span></div>
   <div id="compass"><div id="compassStrip"></div><b id="compassDir">N</b></div>
-  <div id="connStatus" class="ok">● online</div>
+  <div id="connStatus" class="ok"><i class="connDot"></i>online</div>
 
   <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
   <div id="hitmarker">✕</div>
@@ -38,11 +63,11 @@
   <div id="vitals">
     <div class="vrow"><span class="plus">+</span><b id="hpNum">100</b><div class="bar"><i id="hpBar"></i></div></div>
     <div class="vlabel">VIDA</div>
-    <div class="vrow small"><span class="shield">🛡</span><span>COLETE <b id="armorNum">100</b></span><div class="bar armor"><i id="armorBar"></i></div></div>
-    <div id="moneyRow">💵 <b id="money">$800</b></div>
+    <div class="vrow small"><span class="shield"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></span><span>COLETE <b id="armorNum">100</b></span><div class="bar armor"><i id="armorBar"></i></div></div>
+    <div id="moneyRow"><svg class="ic moneyIc" aria-hidden="true"><use href="#i-money"/></svg> <b id="money">$800</b></div>
     <div id="invRow">
-      <span class="invSlot">💣<small>×<b id="nades">1</b></small></span>
-      <span class="invSlot">🧨<small>×1</small></span>
+      <span class="invSlot"><svg class="ic" aria-hidden="true"><use href="#i-nade"/></svg><small>×<b id="nades">1</b></small></span>
+      <span class="invSlot"><svg class="ic" aria-hidden="true"><use href="#i-flash"/></svg><small>×1</small></span>
       <span class="invSlot key">4</span>
       <span class="invSlot key">5</span>
     </div>
@@ -57,26 +82,26 @@
   </div>
 
   <div id="topBtns">
-    <button id="soundBtn" title="Som (M)">🔊</button>
-    <button id="inviteBtn" title="Copiar convite da sala">🔗 Convite</button>
-    <button id="shopBtnHud" title="Loja (B)">🛒</button>
+    <button id="soundBtn" title="Som (M)" aria-label="Som"><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg></button>
+    <button id="inviteBtn" title="Copiar convite da sala"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Convite</button>
+    <button id="shopBtnHud" title="Loja (B)" aria-label="Loja"><svg class="ic" aria-hidden="true"><use href="#i-cart"/></svg></button>
   </div>
 
   <!-- Controles de toque -->
   <div id="touchUI" class="hidden">
     <div id="joyBase"><div id="joyKnob"></div></div>
-    <button id="fireBtn">🔥</button>
-    <button id="jumpBtn">⬆</button>
-    <button id="reloadBtn">⟳</button>
-    <button id="aimBtn">◎</button>
-    <button id="swapBtn">⇄</button>
-    <button id="nadeBtn">💣</button>
+    <button id="fireBtn" aria-label="Atirar"><svg class="ic" aria-hidden="true"><use href="#i-fire"/></svg></button>
+    <button id="jumpBtn" aria-label="Pular"><svg class="ic" aria-hidden="true"><use href="#i-jump"/></svg></button>
+    <button id="reloadBtn" aria-label="Recarregar"><svg class="ic" aria-hidden="true"><use href="#i-reload"/></svg></button>
+    <button id="aimBtn" aria-label="Mirar"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg></button>
+    <button id="swapBtn" aria-label="Trocar de arma"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg></button>
+    <button id="nadeBtn" aria-label="Granada"><svg class="ic" aria-hidden="true"><use href="#i-nade"/></svg></button>
   </div>
 </div>
 
 <!-- Loja -->
 <div id="shop" class="hidden">
-  <h2>🛒 LOJA <span id="shopMoney"></span></h2>
+  <h2><svg class="ic shopIc" aria-hidden="true"><use href="#i-cart"/></svg> LOJA <span id="shopMoney"></span></h2>
   <div class="shopGrid">
     <button data-buy="awp"><b>AWP</b><span>Sniper · 1 tiro, 1 abate</span><em>$4750</em></button>
     <button data-buy="deagle"><b>Desert Eagle</b><span>Pistola pesada</span><em>$700</em></button>
@@ -97,40 +122,40 @@
     <div class="skinPick">
       <span>Escolha seu soldado</span>
       <div class="skinGrid" id="skinGrid">
-        <button type="button" data-skin="camo">🪖<b>Camuflado</b><small>2ª Guerra</small></button>
-        <button type="button" data-skin="swat">🛡️<b>SWAT</b><small>Policial</small></button>
-        <button type="button" data-skin="desert">🏜️<b>Deserto</b><small>Areia</small></button>
-        <button type="button" data-skin="specops">💀<b>Op. Especiais</b><small>Preto</small></button>
+        <button type="button" data-skin="camo"><svg class="ic pickIc" aria-hidden="true"><use href="#i-helmet"/></svg><b>Camuflado</b><small>2ª Guerra</small></button>
+        <button type="button" data-skin="swat"><svg class="ic pickIc" aria-hidden="true"><use href="#i-shield"/></svg><b>SWAT</b><small>Policial</small></button>
+        <button type="button" data-skin="desert"><svg class="ic pickIc" aria-hidden="true"><use href="#i-desert"/></svg><b>Deserto</b><small>Areia</small></button>
+        <button type="button" data-skin="specops"><svg class="ic pickIc" aria-hidden="true"><use href="#i-skull"/></svg><b>Op. Especiais</b><small>Preto</small></button>
       </div>
     </div>
     <div class="skinPick">
       <span>Escolha o mapa</span>
       <div class="skinGrid mapGrid" id="mapGrid">
-        <button type="button" data-map="praca">🏙️<b>Praça</b><small>Treinamento</small></button>
-        <button type="button" data-map="favela">🏘️<b>Favela</b><small>Viela</small></button>
+        <button type="button" data-map="praca"><svg class="ic pickIc" aria-hidden="true"><use href="#i-city"/></svg><b>Praça</b><small>Treinamento</small></button>
+        <button type="button" data-map="favela"><svg class="ic pickIc" aria-hidden="true"><use href="#i-houses"/></svg><b>Favela</b><small>Viela</small></button>
       </div>
     </div>
     <label>Código da sala
       <input id="roomCode" maxlength="16" placeholder="GERAL" autocomplete="off" autocapitalize="characters">
     </label>
-    <button id="quickBtn" class="big">▶ ENTRAR RÁPIDO — SALA GERAL</button>
+    <button id="quickBtn" class="big"><svg class="ic playIc" aria-hidden="true"><use href="#i-play"/></svg> ENTRAR RÁPIDO — SALA GERAL</button>
     <button id="joinBtn" class="big alt">ENTRAR NA SALA</button>
     <div class="menuRow">
-      <button id="soundBtnMenu">🔊 Som ligado</button>
-      <button id="copyInviteMenu">🔗 Copiar convite</button>
+      <button id="soundBtnMenu"><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg> Som ligado</button>
+      <button id="copyInviteMenu"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg> Copiar convite</button>
     </div>
     <p id="menuStatus"></p>
     <p class="credits">Modelos 3D livres (CC0): soldados e armas de <b>Quaternius</b> (Poly Pizza) e <b>Mint</b> (soldado 2ª Guerra e operações especiais). Loader glTF do three.js (MIT). Mapa Favela: cenário procedural próprio, inspirado no modelo CC BY “Slum Area Village Lowpoly”, de 00amza (Sketchfab).</p>
     <div class="help">
       <div><b>PC:</b> WASD andar · mouse mirar · clique atirar · R recarregar · B loja · G granada · Shift correr · Espaço pular</div>
-      <div><b>Celular:</b> joystick esquerdo · arrastar p/ mirar · 🔥 atirar · vire o aparelho deitado</div>
+      <div><b>Celular:</b> joystick esquerdo · arrastar p/ mirar · botão de tiro · vire o aparelho deitado</div>
     </div>
   </div>
 </div>
 
 <div id="pause" class="hidden">
   <div class="menuCard small">
-    <h2>⏸ Pausado</h2>
+    <h2><svg class="ic pauseIc" aria-hidden="true"><use href="#i-pause"/></svg> Pausado</h2>
     <button id="resumeBtn" class="big">VOLTAR AO JOGO</button>
     <button id="leaveBtn" class="big alt">SAIR DA SALA</button>
   </div>
