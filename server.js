@@ -108,12 +108,14 @@ function spawnPos(room, team) {
   const [x, z] = list[Math.floor(Math.random() * list.length)];
   return { x: x + (Math.random() * 2 - 1), z: z + (Math.random() * 2 - 1) };
 }
+const SKINS = ['swat', 'camo', 'desert', 'specops'];
+function cleanSkin(v) { return SKINS.includes(v) ? v : 'camo'; }
 function makeBot(room, team) {
   const id = 'b' + (nextId++);
   const s = spawnPos(room, team);
   room.botSeq++;
   const bot = {
-    id, bot: true, team,
+    id, bot: true, team, skin: SKINS[Math.floor(Math.random() * SKINS.length)],
     name: (team === 'alpha' ? 'Alpha_' : 'Bravo_') + String(room.botSeq).padStart(2, '0'),
     x: s.x, y: 0, z: s.z, yaw: team === 'alpha' ? 0 : Math.PI, pitch: 0,
     hp: 100, armor: 50, alive: true, weapon: 'm4', moving: 0,
@@ -138,7 +140,7 @@ function allEntities(room) {
 }
 function publicState(e) {
   return {
-    id: e.id, name: e.name, team: e.team, bot: !!e.bot,
+    id: e.id, name: e.name, team: e.team, bot: !!e.bot, skin: e.skin || 'camo',
     x: +e.x.toFixed(2), y: +e.y.toFixed(2), z: +e.z.toFixed(2),
     yaw: +e.yaw.toFixed(3), pitch: +e.pitch.toFixed(3),
     hp: Math.max(0, Math.round(e.hp)), armor: Math.max(0, Math.round(e.armor)),
@@ -282,7 +284,7 @@ wss.on('connection', (ws) => {
       const s = spawnPos(room, team);
       me = {
         id: 'p' + (nextId++), ws, bot: false, team,
-        name: cleanName(m.name),
+        name: cleanName(m.name), skin: cleanSkin(m.skin),
         x: s.x, y: 0, z: s.z, yaw: team === 'alpha' ? 0 : Math.PI, pitch: 0,
         hp: 100, armor: 100, alive: true, weapon: 'm4', moving: 0,
         kills: 0, deaths: 0, respawnAt: 0,
