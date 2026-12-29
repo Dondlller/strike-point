@@ -2412,7 +2412,7 @@ function joinGame(room) {
   player.name = ACCOUNT.username || ($('nick').value || '').trim() || 'Jogador' + Math.floor(100 + Math.random() * 900);
   player.room = (room || $('roomCode').value || 'GERAL').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'GERAL';
   try { localStorage.setItem('sp-nick', player.name); } catch (e) {}
-  history.replaceState(null, '', '#sala=' + player.room);
+  history.replaceState(null, '', '#sala=' + player.room + '&mapa=' + player.map);
   wantJoin = true;
   $('menuStatus').textContent = 'Entrando na sala ' + player.room + '…';
   if (!ws) connect();
@@ -2634,10 +2634,10 @@ function showScoreboard(show) {
   if (show) renderScoreboard();
 }
 addEventListener('keydown', (e) => {
-  if (e.code === 'Tab' && player.joined) { e.preventDefault(); if (!e.repeat) showScoreboard(true); }
+  if ((e.code === 'Tab' || e.key === 'Tab') && player.joined) { e.preventDefault(); if (!e.repeat) showScoreboard(true); }
 });
 addEventListener('keyup', (e) => {
-  if (e.code === 'Tab') { e.preventDefault(); showScoreboard(false); }
+  if (e.code === 'Tab' || e.key === 'Tab') { e.preventDefault(); showScoreboard(false); }
 });
 addEventListener('blur', () => showScoreboard(false));
 
@@ -3306,6 +3306,10 @@ for (const b of document.querySelectorAll('#skinGrid button')) {
     player.skin = b.dataset.skin;
     try { localStorage.setItem('sp-skin', player.skin); } catch (e) {}
     paintSkinPick();
+    AudioSys.unlock(); AudioSys.ui();
+  });
+}
+paintSkinPick();
 /* seleção de mapa (salva no aparelho; quem cria a sala define o mapa) */
 try {
   const savedMap = localStorage.getItem('sp-map');
@@ -3340,10 +3344,6 @@ for (const b of document.querySelectorAll('#qualityGrid button, #qualityGridSett
   });
 }
 paintQualityPick();
-    AudioSys.unlock(); AudioSys.ui();
-  });
-}
-paintSkinPick();
 /* estado inicial: nick salvo + sala do link #sala=CÓDIGO */
 try { $('nick').value = localStorage.getItem('sp-nick') || ''; } catch (e) {}
 {
@@ -3425,7 +3425,7 @@ function paintSettings() {
   $('volSfxVal').textContent = Math.round(SETTINGS.volSfx * 100) + '%';
   paintQualityPick();
 }
-function openSettings() { paintSettings(); $('settings').classList.remove('hidden'); }
+function openSettings() { $('settings').classList.remove('hidden'); paintSettings(); }
 function closeSettings() { $('settings').classList.add('hidden'); }
 $('settingsBtnMenu').addEventListener('click', openSettings);
 $('settingsBtnPause').addEventListener('click', openSettings);
@@ -3454,12 +3454,22 @@ paintAccount();
 /* botão de placar: segurar mostra, soltar esconde (igual ao TAB) */
 {
   const btn = $('scoreBtn');
-  const on = (e) => { e.preventDefault(); showScoreboard(true); };
-  const off = () => showScoreboard(false);
+  let downAt = 0, wasOpen = false;
+  const on = (e) => {
+    e.preventDefault();
+    downAt = performance.now();
+    wasOpen = !$('scoreboard').classList.contains('hidden');
+    showScoreboard(true);
+  };
+  const off = () => {
+    // segurar mostra e soltar esconde; toque curto alterna (celular)
+    if (performance.now() - downAt >= 350) showScoreboard(false);
+    else if (wasOpen) showScoreboard(false);
+  };
   btn.addEventListener('pointerdown', on);
   btn.addEventListener('pointerup', off);
-  btn.addEventListener('pointerleave', off);
-  btn.addEventListener('pointercancel', off);
+  btn.addEventListener('pointerleave', () => { if (downAt && performance.now() - downAt >= 350) showScoreboard(false); });
+  btn.addEventListener('pointercancel', () => showScoreboard(false));
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 /* som inicial conforme configuração salva */
