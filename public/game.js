@@ -867,7 +867,7 @@ function nameSprite(name, team) {
   sp.scale.set(1.7, .37, 1); sp.position.y = 2.12;
   return sp;
 }
-function buildSoldier(team, name) {
+function buildSoldier(team, name, skinKind) {
   const accent = new THREE.MeshStandardMaterial({ color: team === 'alpha' ? 0x1565c0 : 0xe65100, roughness: .8 });
   const uniform = new THREE.MeshStandardMaterial({
     map: texCamo, roughness: .95,
@@ -922,12 +922,13 @@ function buildSoldier(team, name) {
   part(headG, 0, .16, -.13, .2, .05, .1, vest);              // aba do capacete
   part(headG, 0, .08, -.14, .19, .06, .03, gunDark);         // óculos
   const procParts = [...root.children];
-  root.add(nameSprite(name, team));
+  const nameSp = nameSprite(name, team);
+  root.add(nameSp);
   const ring = new THREE.Mesh(new THREE.RingGeometry(.42, .52, 24),
     new THREE.MeshBasicMaterial({ color: team === 'alpha' ? 0x42a5f5 : 0xff9800, transparent: true, opacity: .75, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = .03;
   root.add(ring);
-  return { root, legs, torso, armR, armL, headG, procParts, team, phase: Math.random() * 6, mixer: null, actions: null, currentAction: null };
+  return { root, legs, torso, armR, armL, headG, procParts, team, skin: skinKind || 'camo', nameSp, ring, phase: Math.random() * 6, mixer: null, actions: null, currentAction: null, attached: false, staticWrap: null, fallT: 0 };
 }
 
 
@@ -937,7 +938,7 @@ function buildSoldier(team, name) {
    Se um GLB falhar, o modelo procedural continua visível (fallback). */
 const MODEL_FILES = {
   rifle: 'models/rifle.glb', sniper: 'models/sniper.glb', pistol: 'models/pistol.glb',
-  swat: 'models/swat.glb', crate: 'models/crate.glb', barrier: 'models/barrier.glb',
+  swat: 'models/swat.glb', ww2: 'models/soldier-ww2.glb', specops: 'models/soldier-specops.glb', crate: 'models/crate.glb', barrier: 'models/barrier.glb',
   sandbags: 'models/sandbags.glb', barrel: 'models/barrel.glb',
 };
 const modelTemplates = {}; // kind -> {scene, animations}
@@ -997,53 +998,117 @@ function applyViewGunModels() {
     vg.glb = wrap;
   }
 }
-function attachSoldierModel(soldier) {
-  if (soldier.mixer || !modelTemplates.swat) return;
-  const raw = cloneModel('swat');
-  if (!raw) return;
-  // tinge o uniforme pela cor do time
-  const tint = new THREE.Color(soldier.team === 'alpha' ? 0x46586a : 0x6e5a40);
-  raw.traverse((o) => {
-    if (o.isMesh && o.material) {
-      o.material = o.material.clone();
-      if (o.material.name && o.material.name.startsWith('Swat')) {
-        o.material.color.lerp(tint, .62);
-        o.material.color.multiplyScalar(.82); // uniforme escuro de combate
-      }
-    }
-  });
-  // o SWAT já vem em metros (~1,75 m, pés no y=0); Box3 de skinned mesh não é confiável
-  const wrap = new THREE.Group();
-  wrap.add(raw);
-  wrap.scale.setScalar(1.04);
-  wrap.rotation.y = Math.PI; // modelo olha p/ +z; no jogo a frente é -z
-  raw.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
-  soldier.root.add(wrap);
-  for (const part of soldier.procParts) part.visible = false;
-  // rifle GLB nas mãos (frente do tronco)
+const SKIN_CONF = {
+  // kind: modelo GLB; tint: cor multiplicada na textura; animated: usa clips do modelo
+  swat:    { model: 'swat', animated: true },
+  camo:    { model: 'ww2', tint: 0xd8e4d2 },
+  desert:  { model: 'ww2', tint: 0xf0d9a8 },
+  specops: { model: 'specops', tint: 0xb9c2cc, skull: true },
+};
+function attachRifleToSoldier(soldier, y) {
   const rifleRaw = cloneModel('rifle');
-  if (rifleRaw) {
-    const rb = new THREE.Box3().setFromObject(rifleRaw);
-    const rs = rb.getSize(new THREE.Vector3());
-    const rc = rb.getCenter(new THREE.Vector3());
-    const rScale = .78 / Math.max(rs.x, rs.z, .0001);
-    rifleRaw.scale.setScalar(rScale);
-    rifleRaw.position.set(-rc.x * rScale, -rc.y * rScale, -rc.z * rScale);
-    const rifleWrap = new THREE.Group();
-    rifleWrap.add(rifleRaw);
-    rifleWrap.rotation.y = Math.PI / 2;
-    rifleWrap.position.set(.1, 1.28, -.38);
-    soldier.root.add(rifleWrap);
+  if (!rifleRaw) return;
+  const rb = new THREE.Box3().setFromObject(rifleRaw);
+  const rs = rb.getSize(new THREE.Vector3());
+  const rc = rb.getCenter(new THREE.Vector3());
+  const rScale = .78 / Math.max(rs.x, rs.z, .0001);
+  rifleRaw.scale.setScalar(rScale);
+  rifleRaw.position.set(-rc.x * rScale, -rc.y * rScale, -rc.z * rScale);
+  const rifleWrap = new THREE.Group();
+  rifleWrap.add(rifleRaw);
+  rifleWrap.rotation.y = Math.PI / 2;
+  rifleWrap.rotation.x = .12;
+  rifleWrap.position.set(.14, y, -.34);
+  soldier.root.add(rifleWrap);
+  soldier.rifleWrap = rifleWrap;
+}
+function attachSoldierModel(soldier) {
+  if (soldier.attached) return;
+  const conf = SKIN_CONF[soldier.skin] || SKIN_CONF.camo;
+  // fallback: se o modelo escolhido não carregou, usa o SWAT; se nem ele, procedural
+  const kind = modelTemplates[conf.model] ? conf.model : (modelTemplates.swat ? 'swat' : null);
+  if (!kind) return;
+  const raw = cloneModel(kind);
+  if (!raw) return;
+  const teamColor = soldier.team === 'alpha' ? 0x42a5f5 : 0xff9800;
+  if (kind === 'swat') {
+    const tint = new THREE.Color(soldier.team === 'alpha' ? 0x46586a : 0x6e5a40);
+    raw.traverse((o) => {
+      if (o.isMesh && o.material) {
+        o.material = o.material.clone();
+        if (o.material.name && o.material.name.startsWith('Swat')) {
+          o.material.color.lerp(tint, .62);
+          o.material.color.multiplyScalar(.82);
+        }
+      }
+    });
+    const wrap = new THREE.Group();
+    wrap.add(raw);
+    wrap.scale.setScalar(1.04);
+    wrap.rotation.y = Math.PI;
+    raw.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+    soldier.root.add(wrap);
+    soldier.staticWrap = wrap;
+    attachRifleToSoldier(soldier, 1.28);
+    const mixer = new THREE.AnimationMixer(raw);
+    const byName = {};
+    for (const clip of modelTemplates.swat.animations) byName[clip.name.split('|').pop()] = mixer.clipAction(clip);
+    soldier.mixer = mixer;
+    soldier.actions = byName;
+    soldier.currentAction = byName.Idle_Gun || byName.Walk || null;
+    if (soldier.currentAction) soldier.currentAction.play();
+  } else {
+    // soldado estático texturizado (1,9 m, centro na origem): escala p/ ~1,78 m, pés no chão
+    const tint = new THREE.Color(conf.tint || 0xffffff);
+    // leve tingimento do time por cima da cor da skin
+    tint.lerp(new THREE.Color(soldier.team === 'alpha' ? 0x9fc4e8 : 0xe8c49f), .18);
+    raw.traverse((o) => {
+      if (o.isMesh && o.material) {
+        o.material = o.material.clone();
+        if (o.material.color) o.material.color.copy(tint);
+        o.material.metalness = .05;
+        o.material.roughness = .92;
+        o.castShadow = true; o.receiveShadow = true;
+      }
+    });
+    const wrap = new THREE.Group();
+    raw.position.y = .95;
+    wrap.add(raw);
+    wrap.scale.setScalar(.94);
+    wrap.rotation.y = Math.PI; // modelo olha p/ +z; no jogo a frente é -z
+    // faixa do time no capacete + braçadeira (identificação Alpha/Bravo)
+    const accent = new THREE.MeshStandardMaterial({ color: teamColor, roughness: .7 });
+    const band = new THREE.Mesh(new THREE.TorusGeometry(.145, .022, 8, 20), accent);
+    band.rotation.x = Math.PI / 2; band.position.y = 1.78; band.scale.set(1, 1.08, 1);
+    wrap.add(band);
+    const armBand = new THREE.Mesh(new THREE.CylinderGeometry(.085, .09, .12, 12), accent);
+    armBand.position.set(-.34, 1.32, 0);
+    wrap.add(armBand);
+    if (conf.skull) {
+      // máscara genérica de caveira (desenho próprio, sem copiar personagem algum):
+      // placa branca oval no rosto + olhos escuros
+      const bone = new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: .85 });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: .9 });
+      const mask = new THREE.Mesh(new THREE.SphereGeometry(.105, 16, 12), bone);
+      mask.scale.set(.82, 1.15, .55);
+      mask.position.set(0, 1.66, .145);
+      wrap.add(mask);
+      for (const sx of [-.038, .038]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(.021, 10, 8), dark);
+        eye.position.set(sx, 1.70, .195);
+        wrap.add(eye);
+      }
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(.016, .035, 8), dark);
+      nose.rotation.x = Math.PI;
+      nose.position.set(0, 1.64, .20);
+      wrap.add(nose);
+    }
+    soldier.root.add(wrap);
+    soldier.staticWrap = wrap;
+    attachRifleToSoldier(soldier, 1.08);
   }
-  const mixer = new THREE.AnimationMixer(raw);
-  const byName = {};
-  for (const clip of modelTemplates.swat.animations) {
-    byName[clip.name.split('|').pop()] = mixer.clipAction(clip);
-  }
-  soldier.mixer = mixer;
-  soldier.actions = byName;
-  soldier.currentAction = byName.Idle_Gun || byName.Walk || null;
-  if (soldier.currentAction) soldier.currentAction.play();
+  for (const part of soldier.procParts) part.visible = false;
+  soldier.attached = true;
 }
 function loadModels() {
   if (!THREE.GLTFLoader) return;
@@ -1068,6 +1133,7 @@ const WEAPONS = {
   deagle: { label: 'DESERT EAGLE',      mag: 7,  reserve: 35, dmg: 52, headMul: 2.2, rpm: 220, auto: false, reload: 1.6, spread: .006, kick: .03 },
 };
 const player = {
+  skin: 'camo',
   joined: false, id: null, team: 'alpha', name: 'Jogador', room: 'GERAL',
   pos: new THREE.Vector3(0, 0, 48), velY: 0, onGround: true,
   yaw: 0, pitch: 0, hp: 100, armor: 100, alive: true,
@@ -1158,7 +1224,7 @@ function setConn(ok) {
 }
 function send(obj) { if (wsOpen) ws.send(JSON.stringify(obj)); }
 function sendJoin() {
-  send({ t: 'join', name: player.name, room: player.room });
+  send({ t: 'join', name: player.name, room: player.room, skin: player.skin });
 }
 function joinGame(room) {
   AudioSys.unlock();
@@ -1197,7 +1263,7 @@ function handleMsg(m) {
       seen.add(p.id);
       let r = remotes.get(p.id);
       if (!r) {
-        const soldier = buildSoldier(p.team, p.name);
+        const soldier = buildSoldier(p.team, p.name, p.skin);
         try { attachSoldierModel(soldier); } catch (e) { console.warn('soldado GLB', e); }
         soldier.root.position.set(p.x, p.y, p.z);
         scene.add(soldier.root);
@@ -1205,7 +1271,7 @@ function handleMsg(m) {
         remotes.set(p.id, r);
       }
       r.data = p; r.tx = p.x; r.ty = p.y; r.tz = p.z; r.tyaw = p.yaw;
-      r.soldier.root.visible = p.alive;
+      r.soldier.root.visible = true; // cadáver cai (animação de morte) até renascer
     }
     for (const [id, r] of remotes) {
       if (!seen.has(id)) { scene.remove(r.soldier.root); remotes.delete(id); }
@@ -1737,6 +1803,19 @@ function updateRemotes(dt, now) {
     s.root.rotation.y += dy * Math.min(1, dt * 10);
     const speed = Math.hypot(s.root.position.x - px, s.root.position.z - pz) / Math.max(dt, .001);
     const running = r.data.moving && speed > .4;
+    if (s.nameSp) s.nameSp.visible = r.data.alive;
+    if (s.ring) s.ring.visible = r.data.alive;
+    if (!r.data.alive) {
+      // queda do corpo (vale p/ modelo animado e estático)
+      s.fallT = Math.min(1, (s.fallT || 0) + dt * 2.6);
+      const f = s.fallT * s.fallT;
+      if (s.staticWrap) { s.staticWrap.rotation.x = -f * 1.45; s.staticWrap.position.y = f * .12; }
+      if (s.rifleWrap) s.rifleWrap.visible = s.fallT < .4;
+    } else if (s.fallT) {
+      s.fallT = 0;
+      if (s.staticWrap) { s.staticWrap.rotation.x = 0; s.staticWrap.position.y = 0; }
+      if (s.rifleWrap) s.rifleWrap.visible = true;
+    }
     if (s.mixer) {
       const want = !r.data.alive ? s.actions.Death : running ? (s.actions.Run || s.actions.Walk) : s.actions.Idle_Gun;
       if (want && want !== s.currentAction) {
@@ -1745,6 +1824,19 @@ function updateRemotes(dt, now) {
         s.currentAction = want;
       }
       s.mixer.update(dt);
+      continue;
+    }
+    if (s.staticWrap && r.data.alive) {
+      // animação procedural do soldado estático: balanço, inclinação e respiração
+      s.phase += dt * (running ? 11 : 2.2);
+      const bob = running ? Math.abs(Math.sin(s.phase)) * .07 : Math.sin(s.phase) * .012;
+      s.staticWrap.position.y = bob;
+      s.staticWrap.rotation.z = running ? Math.sin(s.phase) * .055 : Math.sin(s.phase * .5) * .012;
+      s.staticWrap.rotation.x = running ? .14 + Math.sin(s.phase * 2) * .02 : .02;
+      if (s.rifleWrap) {
+        s.rifleWrap.position.y = 1.08 + bob * .8;
+        s.rifleWrap.rotation.z = running ? Math.sin(s.phase) * .05 : 0;
+      }
       continue;
     }
     s.phase += dt * (running ? 10.5 : 2);
@@ -1827,6 +1919,24 @@ $('leaveBtn').addEventListener('click', () => {
   $('menuStatus').textContent = '';
 });
 
+/* seleção de soldado (salva no aparelho) */
+try {
+  const savedSkin = localStorage.getItem('sp-skin');
+  if (SKIN_CONF[savedSkin]) player.skin = savedSkin;
+} catch (e) {}
+function paintSkinPick() {
+  for (const b of document.querySelectorAll('#skinGrid button'))
+    b.classList.toggle('sel', b.dataset.skin === player.skin);
+}
+for (const b of document.querySelectorAll('#skinGrid button')) {
+  b.addEventListener('click', () => {
+    player.skin = b.dataset.skin;
+    try { localStorage.setItem('sp-skin', player.skin); } catch (e) {}
+    paintSkinPick();
+    AudioSys.unlock(); AudioSys.ui();
+  });
+}
+paintSkinPick();
 /* estado inicial: nick salvo + sala do link #sala=CÓDIGO */
 try { $('nick').value = localStorage.getItem('sp-nick') || ''; } catch (e) {}
 {
