@@ -310,22 +310,34 @@ for (let i = 0; i < 22; i++) {
   scene.add(sp);
 }
 
-/* ================= Construção do mapa ================= */
-const colliders = []; // {minX,maxX,minZ,maxZ}
+/* ================= Construção dos mapas =================
+ * Dois cenários com o MESMO layout jogável (avenida/viela central x=0,
+ * laterais x=±32, travessas z=0/±24, mesmos spawns e rotas dos bots):
+ * 'praca' (Praça de Treinamento) e 'favela' (vila lowpoly procedural,
+ * inspirada no modelo CC BY "Slum Area Village Lowpoly" de 00amza no
+ * Sketchfab — o download exige conta, então o cenário foi recriado com
+ * geometria/texturas próprias, sem usar o modelo). */
+const mapGroups = { praca: new THREE.Group(), favela: new THREE.Group() };
+scene.add(mapGroups.praca); scene.add(mapGroups.favela);
+mapGroups.favela.visible = false;
+let buildMap = 'praca';   // mapa em construção (box/cyl entram nele)
+let currentMap = 'praca'; // mapa ativo na sala
+function mapAdd(m) { mapGroups[buildMap].add(m); return m; }
+const colliders = []; // {minX,maxX,minZ,maxZ,map}
 function box(x, y, z, w, h, d, mat, collide = true, shadow = true) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
   m.castShadow = shadow; m.receiveShadow = true;
-  scene.add(m);
-  if (collide) colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+  mapAdd(m);
+  if (collide) colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, map: buildMap });
   return m;
 }
 function cyl(x, y, z, r, h, mat, collide = true) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 14), mat);
   m.position.set(x, y, z);
   m.castShadow = true; m.receiveShadow = true;
-  scene.add(m);
-  if (collide) colliders.push({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r });
+  mapAdd(m);
+  if (collide) colliders.push({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, map: buildMap });
   return m;
 }
 
@@ -338,31 +350,31 @@ function cyl(x, y, z, r, h, mat, collide = true) {
   const walkMat = new THREE.MeshStandardMaterial({ color: 0x8f8578, roughness: 1 });
   for (const sx of [-8.6, 8.6]) {
     const walk = new THREE.Mesh(new THREE.BoxGeometry(3.4, .14, 118), walkMat);
-    walk.position.set(sx, .07, 0); walk.receiveShadow = true; scene.add(walk);
+    walk.position.set(sx, .07, 0); walk.receiveShadow = true; mapAdd(walk);
   }
   for (let z = -54; z <= 54; z += 6) {
     const stripe = new THREE.Mesh(new THREE.PlaneGeometry(.32, 3), MAT.stripe);
     stripe.rotation.x = -Math.PI / 2; stripe.position.set(0, .02, z);
-    stripe.receiveShadow = true; scene.add(stripe);
+    stripe.receiveShadow = true; mapAdd(stripe);
   }
   // faixas brancas laterais gastas + meio-fio pintado
   for (const sx of [-6.4, 6.4]) {
     for (let z = -56; z <= 56; z += 4) {
       const line = new THREE.Mesh(new THREE.PlaneGeometry(.16, 2.6), MAT.whitePaint);
       line.rotation.x = -Math.PI / 2; line.position.set(sx, .015, z);
-      line.receiveShadow = true; scene.add(line);
+      line.receiveShadow = true; mapAdd(line);
     }
     const curb = new THREE.Mesh(new THREE.BoxGeometry(.34, .2, 118),
       new THREE.MeshStandardMaterial({ color: 0x9b8f7a, roughness: 1 }));
     curb.position.set(sx > 0 ? 6.95 : -6.95, .1, 0);
-    curb.receiveShadow = true; scene.add(curb);
+    curb.receiveShadow = true; mapAdd(curb);
   }
   // faixas de pedestre nas travessas
   for (const cz of [0, 24, -24]) {
     for (let x = -5.4; x <= 5.4; x += 1.35) {
       const cross = new THREE.Mesh(new THREE.PlaneGeometry(.72, 3.4), MAT.whitePaint);
       cross.rotation.x = -Math.PI / 2; cross.position.set(x, .018, cz);
-      cross.receiveShadow = true; scene.add(cross);
+      cross.receiveShadow = true; mapAdd(cross);
     }
   }
 }
@@ -376,8 +388,8 @@ function building(x, z, w, d, h) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats);
   m.position.set(x, h / 2, z);
   m.castShadow = true; m.receiveShadow = true;
-  scene.add(m);
-  colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+  mapAdd(m);
+  colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, map: buildMap });
   // caixa d'água / AC no topo e toldo na base
   box(x + w / 4, h + .7, z - d / 4, 2.2, 1.4, 2.2, MAT.metal, false);
   // antenas e parabólicas no telhado, como na referência
@@ -390,7 +402,7 @@ function building(x, z, w, d, h) {
   dish.position.set(x + w / 4 - 1.6, h + .75, z + d / 4);
   dish.rotation.set(2.25, 0, .5);
   dish.castShadow = true;
-  scene.add(dish);
+  mapAdd(dish);
   cyl(x + w / 4 - 1.6, h + .35, z + d / 4, .05, .8, MAT.metal, false);
   const awn = box(x, 3.1, z + (z > 0 ? -d / 2 - .8 : d / 2 + .8), Math.min(w - 2, 9), .16, 1.7,
     new THREE.MeshStandardMaterial({ color: facadeIdx % 2 ? 0x8a3324 : 0x24506e, roughness: .85 }), false);
@@ -422,7 +434,7 @@ box(60, 3, 0, 2, 6, 124, MAT.concrete);
     const p = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5),
       new THREE.MeshStandardMaterial({ map: signTex(letter, bg), roughness: .7, side: THREE.DoubleSide }));
     p.position.set(sx, deckY - 1.85, -11.2);
-    scene.add(p);
+    mapAdd(p);
   }
   box(0, deckY + 1.15, -16.6, 74, .14, .14, MAT.metal, false);
   box(0, deckY + 1.15, -11.4, 74, .14, .14, MAT.metal, false);
@@ -441,7 +453,7 @@ function sign(letter, bg, x, y, z, ry) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6),
     new THREE.MeshStandardMaterial({ map: signTex(letter, bg), roughness: .7 }));
   m.position.set(x, y, z); m.rotation.y = ry;
-  scene.add(m);
+  mapAdd(m);
   box(x, y / 2 - .4, z, .16, y, .16, MAT.metal, false);
 }
 sign('B', '#e65100', 10.6, 4.4, -6, -Math.PI / 2);
@@ -458,7 +470,7 @@ function container(x, z, ry = 0) {
   m.rotation.y = ry;
   const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
   const hw = (2.6 * c + 7.2 * s) / 2, hd = (2.6 * s + 7.2 * c) / 2;
-  colliders.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd });
+  colliders.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd , map: buildMap });
 }
 container(7.6, 16);            // o contêiner azul do print (direita)
 container(-7.6, -26);
@@ -484,7 +496,7 @@ function barrier(x, z, ry = 0) {
   m.rotation.y = ry;
   const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
   const hw = (2.6 * c + .7 * s) / 2, hd = (2.6 * s + .7 * c) / 2;
-  colliders.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd });
+  colliders.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd , map: buildMap });
   propPlacements.push({ kind: 'barrier', obj: m, x, z, ry, w: 2.6, h: 1.3, baseY: 0 });
 }
 barrier(-6.9, 20); barrier(-6.9, 22.8);
@@ -503,8 +515,8 @@ function sandbags(x, z, ry = 0) {
       g.add(s);
     }
   g.position.set(x, 0, z); g.rotation.y = ry;
-  scene.add(g);
-  colliders.push({ minX: x - 1.5, maxX: x + 1.5, minZ: z - .55, maxZ: z + .55 });
+  mapAdd(g);
+  colliders.push({ minX: x - 1.5, maxX: x + 1.5, minZ: z - .55, maxZ: z + .55 , map: buildMap });
   propPlacements.push({ kind: 'sandbags', obj: g, x, z, ry, w: 3, h: 1.05, baseY: 0 });
 }
 sandbags(-6.6, 5); sandbags(6.6, -20); sandbags(-6.6, -34);
@@ -524,28 +536,28 @@ for (const [x, z] of [[5.9, 11], [6.7, 11.2], [-5.9, -8], [29, 2], [-29, -2], [5
   const wall = new THREE.Mesh(new THREE.BoxGeometry(.7, 4.6, 17), wallMats);
   wall.position.set(11.2, 2.3, 7);
   wall.castShadow = true; wall.receiveShadow = true;
-  scene.add(wall);
-  colliders.push({ minX: 10.85, maxX: 11.55, minZ: -1.5, maxZ: 15.5 });
+  mapAdd(wall);
+  colliders.push({ minX: 10.85, maxX: 11.55, minZ: -1.5, maxZ: 15.5 , map: buildMap });
   // muro de tijolos à esquerda
   const brickWall = new THREE.Mesh(new THREE.BoxGeometry(.6, 3.4, 13), MAT.brick);
   brickWall.position.set(-10.9, 1.7, 16);
   brickWall.castShadow = true; brickWall.receiveShadow = true;
-  scene.add(brickWall);
-  colliders.push({ minX: -11.2, maxX: -10.6, minZ: 9.5, maxZ: 22.5 });
+  mapAdd(brickWall);
+  colliders.push({ minX: -11.2, maxX: -10.6, minZ: 9.5, maxZ: 22.5 , map: buildMap });
   // blocos de concreto B2 empilhados (esquerda)
   const b2Mats = [MAT.blockB2, MAT.concrete, MAT.concrete, MAT.concrete, MAT.concrete, MAT.concrete];
   for (const [bx, by, bz] of [[-7.4, .75, 2.5], [-7.4, .75, 4.6], [-7.4, 2.2, 3.5]]) {
     const blk = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.45, 2), b2Mats);
     blk.position.set(bx, by, bz);
     blk.castShadow = true; blk.receiveShadow = true;
-    scene.add(blk);
+    mapAdd(blk);
   }
-  colliders.push({ minX: -8.25, maxX: -6.55, minZ: 1.5, maxZ: 5.6 });
+  colliders.push({ minX: -8.25, maxX: -6.55, minZ: 1.5, maxZ: 5.6 , map: buildMap });
   // cerca de arame (chain-link) à esquerda, atrás das caixas
   const fence = new THREE.Mesh(new THREE.PlaneGeometry(15, 2.6), MAT.chainlink);
   fence.position.set(-9.7, 1.55, 2);
   fence.rotation.y = Math.PI / 2;
-  scene.add(fence);
+  mapAdd(fence);
   for (let fz = -5; fz <= 9; fz += 3.5) cyl(-9.7, 1.5, fz, .045, 3, MAT.metal, false);
   cyl(-9.7, 2.88, 2, .035, 15, MAT.metal, false).rotation.x = Math.PI / 2;
   // poste alto com refletores duplos (esquerda, como no print)
@@ -562,13 +574,13 @@ for (const [x, z] of [[5.9, 11], [6.7, 11.2], [-5.9, -8], [29, 2], [-29, -2], [5
   const band = new THREE.Mesh(new THREE.CylinderGeometry(.135, .135, .22, 12),
     new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: .6 }));
   band.position.set(-5.6, .62, 7.6);
-  scene.add(band);
+  mapAdd(band);
   // barris escuros ao lado do contêiner (direita)
   for (const [bx, bz] of [[5.7, 20.6], [6.55, 20.9], [6.1, 21.7]]) {
     const b = cyl(bx, .55, bz, .42, 1.1, MAT.darkBarrel);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(.42, .025, 6, 18), MAT.metal);
     rim.rotation.x = Math.PI / 2; rim.position.set(bx, .92, bz);
-    scene.add(rim);
+    mapAdd(rim);
   }
   // arbustos/vegetação nas bordas e atrás da passarela
   function bush(x, z, s = 1) {
@@ -581,7 +593,7 @@ for (const [x, z] of [[5.9, 11], [6.7, 11.2], [-5.9, -8], [29, 2], [-29, -2], [5
       g.add(m);
     }
     g.position.set(x, 0, z);
-    scene.add(g);
+    mapAdd(g);
   }
   bush(10.4, 17.5); bush(10.5, -3.5, 1.2); bush(-10.3, 9); bush(-10.4, -6.5, 1.15);
   bush(-13, -20, 1.5); bush(13.5, -21, 1.6); bush(24, -19, 1.4); bush(-25, -19, 1.4);
@@ -599,9 +611,9 @@ for (const z of [-42, -18, 6, 30]) { lamp(-8.8, z); lamp(8.8, z + 12); }
 function tree(x, z) {
   cyl(x, 1.1, z, .22, 2.2, MAT.trunk);
   const c1 = new THREE.Mesh(new THREE.SphereGeometry(1.7, 10, 8), MAT.leaf);
-  c1.position.set(x, 3.4, z); c1.castShadow = true; scene.add(c1);
+  c1.position.set(x, 3.4, z); c1.castShadow = true; mapAdd(c1);
   const c2 = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8), MAT.leaf);
-  c2.position.set(x + .8, 4.3, z + .4); c2.castShadow = true; scene.add(c2);
+  c2.position.set(x + .8, 4.3, z + .4); c2.castShadow = true; mapAdd(c2);
 }
 tree(-11.5, 30); tree(11.5, -30); tree(-40, 0); tree(40, 0); tree(-11.5, -44); tree(40, 30); tree(-40, -30);
 for (let i = 0; i < 26; i++) {
@@ -612,6 +624,321 @@ for (let i = 0; i < 26; i++) {
     new THREE.MeshStandardMaterial({ color: 0x8a6f5c, roughness: 1 }));
   m.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r);
   scene.add(m);
+}
+
+
+/* ================= Mapa FAVELA (vila lowpoly procedural) =================
+ * Recriação própria inspirada no "Slum Area Village Lowpoly" (00amza,
+ * CC BY no Sketchfab; download exige conta, modelo não utilizado).
+ * Mesmo layout jogável da praça: viela central x=0, laterais x=±32,
+ * travessas z=0/±24 — spawns, rotas dos bots e colisões equivalentes. */
+{
+  buildMap = 'favela';
+  // gerador determinístico p/ o cenário ser igual em todo aparelho
+  let seed = 1234567;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+  /* texturas procedurais da favela */
+  function houseTex(base, trim) {
+    return canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = base; g.fillRect(0, 0, w, h);
+      // reboco gasto + tijolo aparecendo
+      for (let i = 0; i < 26; i++) {
+        g.fillStyle = `rgba(150,84,58,${.12 + rnd() * .25})`;
+        g.fillRect(rnd() * w, rnd() * h, 18 + rnd() * 46, 10 + rnd() * 22);
+      }
+      for (let i = 0; i < 12; i++) { // umidade escorrendo
+        const x = rnd() * w;
+        const grad = g.createLinearGradient(x, 0, x, h);
+        grad.addColorStop(0, 'rgba(60,48,38,.28)'); grad.addColorStop(1, 'rgba(60,48,38,0)');
+        g.fillStyle = grad; g.fillRect(x, 0, 3 + rnd() * 7, h);
+      }
+      noiseOver(g, w, h, 500, .07);
+      // janelas com grade e caixilho colorido
+      for (const wy of [34, 118]) for (const wx of [30, 104, 178]) {
+        g.fillStyle = trim; g.fillRect(wx - 4, wy - 4, 52, 62);
+        g.fillStyle = rnd() < .3 ? '#ffd98a' : '#26313a'; g.fillRect(wx, wy, 44, 54);
+        g.fillStyle = 'rgba(20,20,20,.75)';
+        for (let bx = 6; bx < 44; bx += 9) g.fillRect(wx + bx, wy, 2.4, 54);
+        g.fillRect(wx, wy + 26, 44, 3);
+      }
+      // porta no térreo
+      g.fillStyle = trim; g.fillRect(104, 196, 48, 60);
+      g.fillStyle = '#4a3423'; g.fillRect(108, 200, 40, 56);
+      g.fillStyle = '#c9a227'; g.beginPath(); g.arc(140, 230, 3, 0, 7); g.fill();
+    });
+  }
+  const texZinc = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#8d9299'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 18) {
+      g.fillStyle = 'rgba(255,255,255,.20)'; g.fillRect(x, 0, 6, h);
+      g.fillStyle = 'rgba(30,34,40,.28)'; g.fillRect(x + 11, 0, 5, h);
+    }
+    for (let i = 0; i < 30; i++) { // ferrugem
+      g.fillStyle = `rgba(150,82,44,${.15 + rnd() * .3})`;
+      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 6 + rnd() * 22, 4 + rnd() * 12, 0, 0, 7); g.fill();
+    }
+    noiseOver(g, w, h, 350, .06);
+  }, 2, 2);
+  const texGraffiti = canvasTex(512, 128, (g, w, h) => {
+    g.fillStyle = '#9a8f7d'; g.fillRect(0, 0, w, h);
+    noiseOver(g, w, h, 700, .08);
+    const cols = ['#e65100', '#1565c0', '#2e7d32', '#c2185b', '#f9a825', '#6a1b9a'];
+    for (let i = 0; i < 9; i++) { // rabiscos coloridos (grafite genérico)
+      g.strokeStyle = cols[i % cols.length]; g.lineWidth = 5 + rnd() * 6; g.lineCap = 'round';
+      g.beginPath();
+      let x = 20 + rnd() * (w - 140), y = 30 + rnd() * (h - 60);
+      g.moveTo(x, y);
+      for (let s = 0; s < 5; s++) { x += 14 + rnd() * 26; y += (rnd() - .5) * 44; g.lineTo(x, y); }
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(255,255,255,.85)';
+    g.font = '900 34px Arial'; g.fillText('STRIKE POINT', 24, 46);
+  });
+  const texDirt = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#7d6a52'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 46; i++) {
+      g.fillStyle = `rgba(${90 + rnd() * 60},${72 + rnd() * 44},${48 + rnd() * 30},.5)`;
+      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 10 + rnd() * 34, 6 + rnd() * 18, rnd() * 3, 0, 7); g.fill();
+    }
+    noiseOver(g, w, h, 1400, .12);
+  }, 14, 14);
+  const houseMats = [
+    ['#d9a05b', '#1565c0'], ['#c96f4a', '#2e7d32'], ['#7fa8b8', '#e65100'],
+    ['#b8b09a', '#6a1b9a'], ['#a8b87f', '#8d2f2f'], ['#c98ba6', '#24506e'],
+    ['#e0c184', '#37474f'], ['#9c6b4f', '#f9a825'],
+  ].map(([base, trim]) => new THREE.MeshStandardMaterial({ map: houseTex(base, trim), roughness: .94 }));
+  const zincMat = new THREE.MeshStandardMaterial({ map: texZinc, roughness: .55, metalness: .55 });
+  const graffitiMat = new THREE.MeshStandardMaterial({ map: texGraffiti, roughness: .95 });
+  const tankMat = new THREE.MeshStandardMaterial({ color: 0x1e6fb8, roughness: .5 });
+  const tankLidMat = new THREE.MeshStandardMaterial({ color: 0x155a96, roughness: .5 });
+
+  /* geometrias reaproveitadas (desempenho no iPhone) */
+  const geoCache = new Map();
+  function fbox(x, y, z, w, h, d, mat, collide = true) {
+    const key = w.toFixed(2) + '|' + h.toFixed(2) + '|' + d.toFixed(2);
+    if (!geoCache.has(key)) geoCache.set(key, new THREE.BoxGeometry(w, h, d));
+    const m = new THREE.Mesh(geoCache.get(key), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true; m.receiveShadow = true;
+    mapGroups.favela.add(m);
+    if (collide) colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, map: 'favela' });
+    return m;
+  }
+  function waterTank(x, y, z) {
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(.85, .92, 1.15, 14), tankMat);
+    t.position.set(x, y + .58, z); t.castShadow = true; t.receiveShadow = true;
+    mapGroups.favela.add(t);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(.9, .9, .16, 14), tankLidMat);
+    lid.position.set(x, y + 1.22, z); lid.castShadow = true;
+    mapGroups.favela.add(lid);
+  }
+  function favelaBush(x, z, s = 1) {
+    const g = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry((.55 + rnd() * .4) * s, 8, 6), MAT.leaf);
+      m.position.set((rnd() - .5) * 1.1 * s, (.45 + rnd() * .4) * s, (rnd() - .5) * 1.1 * s);
+      m.scale.y = .72; m.castShadow = true;
+      g.add(m);
+    }
+    g.position.set(x, 0, z);
+    mapGroups.favela.add(g);
+  }
+
+  /* chão de terra/concreto + viela central pavimentada */
+  const dirt = new THREE.Mesh(new THREE.PlaneGeometry(150, 150),
+    new THREE.MeshStandardMaterial({ map: texDirt, roughness: 1 }));
+  dirt.rotation.x = -Math.PI / 2; dirt.position.y = .012;
+  dirt.receiveShadow = true;
+  mapGroups.favela.add(dirt);
+  const paveMat = new THREE.MeshStandardMaterial({ color: 0x8a7d68, roughness: 1 });
+  for (const [px, pz, pw, pd] of [[0, 0, 11, 118], [-32, 0, 11, 118], [32, 0, 11, 118],
+                                   [0, 0, 118, 11], [0, 24, 118, 11], [0, -24, 118, 11]]) {
+    const pave = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd), paveMat);
+    pave.rotation.x = -Math.PI / 2; pave.position.set(px, .025, pz);
+    pave.receiveShadow = true;
+    mapGroups.favela.add(pave);
+  }
+
+  /* casinhas empilhadas nos quarteirões (mesmas pegadas dos prédios) */
+  function house(x, z, w, d) {
+    const mat = pick(houseMats);
+    const h1 = 3.1 + rnd() * 1.6;
+    const mats = [mat, mat, zincMat, zincMat, mat, mat];
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w, h1, d), mats);
+    base.position.set(x, h1 / 2, z);
+    base.castShadow = true; base.receiveShadow = true;
+    mapGroups.favela.add(base);
+    colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, map: 'favela' });
+    // telhado de zinco levemente inclinado
+    const roof = fbox(x, h1 + .16, z, w + .5, .14, d + .5, zincMat, false);
+    roof.rotation.z = (rnd() - .5) * .07;
+    let topY = h1 + .23;
+    // segundo andar recuado (casinha empilhada)
+    if (rnd() < .72) {
+      const w2 = w * (.62 + rnd() * .25), d2 = d * (.62 + rnd() * .25);
+      const h2 = 2.7 + rnd() * 1.3;
+      const ox = (rnd() - .5) * (w - w2) * .8, oz = (rnd() - .5) * (d - d2) * .8;
+      const mat2 = pick(houseMats);
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, d2),
+        [mat2, mat2, zincMat, zincMat, mat2, mat2]);
+      upper.position.set(x + ox, h1 + h2 / 2, z + oz);
+      upper.castShadow = true; upper.receiveShadow = true;
+      mapGroups.favela.add(upper);
+      const roof2 = fbox(x + ox, h1 + h2 + .15, z + oz, w2 + .45, .13, d2 + .45, zincMat, false);
+      roof2.rotation.x = (rnd() - .5) * .08;
+      topY = h1 + h2 + .22;
+      if (rnd() < .55) waterTank(x + ox + w2 / 4, topY, z + oz - d2 / 4);
+    } else if (rnd() < .7) {
+      waterTank(x + w / 4, topY, z - d / 4);
+    }
+    // antena de TV no telhado
+    if (rnd() < .6) {
+      const ax = x - w / 4 + rnd() * 2, az = z + d / 4 - rnd() * 2;
+      cyl(ax, topY + 1.1, az, .03, 2.2, MAT.metal, false);
+      fbox(ax, topY + 1.9, az, 1.0, .04, .04, MAT.metal, false);
+      fbox(ax, topY + 1.55, az, .7, .04, .04, MAT.metal, false);
+    }
+    // toldo colorido sobre a porta (lado da rua mais próxima)
+    if (rnd() < .5) {
+      const side = x >= 0 ? -1 : 1;
+      const awn = fbox(x + side * (w / 2 + .55), 2.55, z, 1.15, .1, 2.4,
+        new THREE.MeshStandardMaterial({ color: pick([0xe65100, 0x1565c0, 0x2e7d32, 0xc2185b]), roughness: .85 }), false);
+      awn.rotation.z = side * .3;
+    }
+  }
+  for (const bx of [-18, 18, -46, 46]) for (const bz of [-36, -12, 12, 36])
+    for (const ox of [-3.85, 3.85]) for (const oz of [-3.85, 3.85])
+      house(bx + ox, bz + oz, 7.3, 7.3);
+
+  /* muros do perímetro pichados */
+  fbox(0, 2.6, -60, 124, 5.2, 1.6, graffitiMat);
+  fbox(0, 2.6, 60, 124, 5.2, 1.6, graffitiMat);
+  fbox(-60, 2.6, 0, 1.6, 5.2, 124, graffitiMat);
+  fbox(60, 2.6, 0, 1.6, 5.2, 124, graffitiMat);
+
+  /* passarela de madeira sobre a viela central (mesmo lugar da ponte) */
+  fbox(0, 6.4, -14, 74, .35, 4.6, MAT.wood, false);
+  fbox(0, 7.15, -16.2, 74, .12, .12, MAT.wood, false);
+  fbox(0, 7.15, -11.8, 74, .12, .12, MAT.wood, false);
+  for (let x = -36; x <= 36; x += 3) {
+    fbox(x, 6.75, -16.2, .09, .85, .09, MAT.wood, false);
+    fbox(x, 6.75, -11.8, .09, .85, .09, MAT.wood, false);
+  }
+  for (const px of [-26, -9.5, 9.5, 26]) fbox(px, 3.1, -14, 1.4, 6.2, 3.2, MAT.concrete);
+  for (const [letter, bg, sx] of [['A', '#1565c0', -4.6], ['B', '#e65100', 4.6]]) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5),
+      new THREE.MeshStandardMaterial({ map: signTex(letter, bg), roughness: .7, side: THREE.DoubleSide }));
+    p.position.set(sx, 5.1, -11.6);
+    mapGroups.favela.add(p);
+  }
+  sign('B', '#e65100', 10.6, 4.4, -6, -Math.PI / 2);
+  sign('A', '#1565c0', 10.6, 3.4, 4, -Math.PI / 2);
+  sign('A', '#1565c0', -10.6, 4.4, 30, Math.PI / 2);
+  sign('B', '#e65100', -10.6, 4.4, -34, Math.PI / 2);
+
+  /* coberturas da viela: caixas, barreiras, sacos de areia, barris
+     (mesmas posições-chave da praça, sem trocar por GLB) */
+  function fCrate(x, z, s = 1.5, y = null) { fbox(x, y === null ? s / 2 : y, z, s, s, s, MAT.wood); }
+  function fBarrier(x, z, ry = 0) {
+    const m = fbox(x, .65, z, 2.6, 1.3, .7, MAT.concrete, false);
+    m.rotation.y = ry;
+    const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry));
+    const hw = (2.6 * c + .7 * sn) / 2, hd = (2.6 * sn + .7 * c) / 2;
+    colliders.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd, map: 'favela' });
+  }
+  function fSandbags(x, z, ry = 0) {
+    const g = new THREE.Group();
+    for (let row = 0; row < 3; row++)
+      for (let i = 0; i < 5 - (row === 2 ? 1 : 0); i++) {
+        const sm = new THREE.Mesh(new THREE.SphereGeometry(.42, 8, 6), MAT.sand);
+        sm.scale.set(1.25, .55, .8);
+        sm.position.set(-1.1 + i * .55 + (row % 2) * .24, .24 + row * .34, 0);
+        sm.castShadow = true; sm.receiveShadow = true;
+        g.add(sm);
+      }
+    g.position.set(x, 0, z); g.rotation.y = ry;
+    mapGroups.favela.add(g);
+    colliders.push({ minX: x - 1.5, maxX: x + 1.5, minZ: z - .55, maxZ: z + .55, map: 'favela' });
+  }
+  fCrate(-6.8, 10); fCrate(-6.8, 11.7); fCrate(-6.8, 10.8, 1.3, 2.15);
+  fCrate(6.6, -2); fCrate(6.6, -.3); fCrate(-6.6, -18);
+  fCrate(6.8, 30); fCrate(6.8, 31.7); fCrate(-30, -14); fCrate(30, 16);
+  fCrate(0, 24, 1.6); fCrate(-1.8, 24, 1.6); fCrate(0, -24, 1.6); fCrate(1.8, -24, 1.6);
+  fBarrier(-6.9, 20); fBarrier(-6.9, 22.8); fBarrier(6.9, -12);
+  fBarrier(-3.4, 0); fBarrier(3.4, 0);
+  fBarrier(-32, 6, Math.PI / 2); fBarrier(32, -6, Math.PI / 2);
+  fSandbags(-6.6, 5); fSandbags(6.6, -20); fSandbags(-6.6, -34);
+  fSandbags(32, 20, Math.PI / 2); fSandbags(-32, -20, Math.PI / 2);
+  for (const [x, z] of [[5.9, 11], [6.7, 11.2], [-5.9, -8], [29, 2], [-29, -2], [5.9, 42], [-5.9, -42]])
+    cyl(x, .55, z, .42, 1.1, MAT.rust);
+
+  /* muros pichados baixos e escadarias encostadas nas casas */
+  fbox(10.9, 1.5, 7, .55, 3, 15, graffitiMat);
+  fbox(-10.9, 1.5, 16, .55, 3, 12, graffitiMat);
+  fbox(10.9, 1.5, -30, .55, 3, 12, graffitiMat);
+  fbox(-10.9, 1.5, -12, .55, 3, 12, graffitiMat);
+  function stairs(x, z, side) {
+    for (let i = 0; i < 7; i++)
+      fbox(x + side * i * .42, .22 + i * .44, z, .85, .44 + i * .44, 1.7, MAT.concrete, i === 0);
+    colliders.push({
+      minX: Math.min(x, x + side * 2.6) - .45, maxX: Math.max(x, x + side * 2.6) + .45,
+      minZ: z - .85, maxZ: z + .85, map: 'favela',
+    });
+  }
+  stairs(-8.2, 26, -1); stairs(8.2, -26, 1); stairs(-8.2, -40, -1); stairs(8.2, 40, 1);
+  stairs(-29.5, 14, -1); stairs(29.5, -14, 1);
+
+  /* postes com fios cruzando a viela + varais */
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x1c1c22, transparent: true, opacity: .85 });
+  function wire(a, b, sag = 1.1) {
+    const mid = a.clone().add(b).multiplyScalar(.5); mid.y -= sag;
+    const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+    const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(14));
+    mapGroups.favela.add(new THREE.Line(geo, wireMat));
+  }
+  const poleTops = [];
+  for (const z of [-44, -28, -4, 12, 28, 44]) {
+    for (const sx of [-8.8, 8.8]) {
+      cyl(sx, 3.6, z + (sx > 0 ? 6 : 0), .09, 7.2, MAT.trunk, false);
+      fbox(sx, 6.9, z + (sx > 0 ? 6 : 0), 1.5, .1, .1, MAT.trunk, false);
+      poleTops.push(new THREE.Vector3(sx, 7.05, z + (sx > 0 ? 6 : 0)));
+    }
+  }
+  for (let i = 0; i + 1 < poleTops.length; i++) {
+    wire(poleTops[i], poleTops[i + 1], 1.3);
+    if (i + 2 < poleTops.length) wire(poleTops[i], poleTops[i + 2], .8);
+  }
+  // varais com roupa colorida entre as casas
+  const clothCols = [0xe65100, 0x1565c0, 0xf5f5f5, 0x2e7d32, 0xc2185b, 0xf9a825];
+  for (const [z, y] of [[18, 4.6], [-8, 5.0], [34, 4.4], [-36, 4.8]]) {
+    wire(new THREE.Vector3(-10.4, y, z), new THREE.Vector3(10.4, y, z), .7);
+    for (let i = 0; i < 6; i++) {
+      const cx = -7.5 + i * 3 + rnd() * 1.2;
+      const cloth = fbox(cx, y - .55 - Math.abs(cx) * .012, z, 1.15, 1.05, .05,
+        new THREE.MeshStandardMaterial({ color: clothCols[i % clothCols.length], roughness: .95, side: THREE.DoubleSide }), false);
+      cloth.rotation.y = (rnd() - .5) * .3;
+    }
+  }
+  favelaBush(10.3, 18); favelaBush(-10.3, 8); favelaBush(10.4, -4, 1.2);
+  favelaBush(-10.4, -22, 1.15); favelaBush(10.4, 36); favelaBush(-10.4, 42, 1.2);
+  tree(-11.5, 30); tree(11.5, -30); tree(-40, 0); tree(40, 0);
+
+  buildMap = 'praca';
+}
+
+/* Troca o cenário visível + textos do HUD conforme o mapa da sala */
+const MAP_INFO = {
+  praca: { place: 'PRAÇA DE TREINAMENTO<br><span>Setor B · Corredor Central</span>', objective: 'Objetivo: Controlar o Setor B <span>◎</span>' },
+  favela: { place: 'FAVELA<br><span>Viela Central · Setor B</span>', objective: 'Objetivo: Controlar a Viela <span>◎</span>' },
+};
+function setMap(name) {
+  currentMap = MAP_INFO[name] ? name : 'praca';
+  mapGroups.praca.visible = currentMap === 'praca';
+  mapGroups.favela.visible = currentMap === 'favela';
+  const place = $('place'); if (place) place.innerHTML = MAP_INFO[currentMap].place;
+  const obj = $('objective'); if (obj) obj.innerHTML = MAP_INFO[currentMap].objective;
 }
 
 /* ================= Áudio sintetizado ================= */
@@ -729,7 +1056,7 @@ function gbox(parent, x, y, z, w, h, d, mat = gunMetal, rx = 0) {
 }
 function buildViewGun(kind) {
   const g = new THREE.Group();
-  let mag = null, muzzle = null;
+  let mag = null, muzzle = null, magCurve = null, charge = null;
   if (kind === 'deagle') {
     gbox(g, 0, .02, -.1, .045, .07, .3);                    // ferrolho
     gbox(g, 0, -.015, -.22, .035, .045, .1, gunDark);       // cano
@@ -785,7 +1112,7 @@ function buildViewGun(kind) {
     // trilho picatinny sobre o guarda-mão
     for (let i = 0; i < 9; i++) gbox(detail, 0, .062, -.42 + i * .055, .05, .014, .024, gunDark);
     // carregador curvo em segmentos
-    const magCurve = new THREE.Group(); magCurve.position.set(0, -.06, -.05); detail.add(magCurve);
+    magCurve = new THREE.Group(); magCurve.position.set(0, -.06, -.05); detail.add(magCurve);
     for (let i = 0; i < 4; i++) {
       const seg = gbox(magCurve, 0, -.045 - i * .052, .006 + i * .02, .042, .06, .062, gunMetal);
       seg.rotation.x = .1 + i * .13;
@@ -805,10 +1132,11 @@ function buildViewGun(kind) {
       gbox(detail, .033, .018, -.02, .004, .024, .09, polymer);
       const fa = new THREE.Mesh(new THREE.CylinderGeometry(.011, .013, .035, 10), steel);
       fa.rotation.z = 1.1; fa.position.set(.04, -.005, .045); detail.add(fa);
-      // alavanca de manejo atrás da mira
-      gbox(detail, 0, .045, .16, .075, .014, .03, steel);
-      gbox(detail, -.045, .045, .165, .03, .02, .035, polymer);
-      gbox(detail, .045, .045, .165, .03, .02, .035, polymer);
+      // alavanca de manejo atrás da mira (grupo animado na recarga)
+      charge = new THREE.Group(); charge.position.set(0, .045, .16); detail.add(charge);
+      gbox(charge, 0, 0, 0, .075, .014, .03, steel);
+      gbox(charge, -.045, 0, .005, .03, .02, .035, polymer);
+      gbox(charge, .045, 0, .005, .03, .02, .035, polymer);
       // trilhos laterais e inferior do guarda-mão + grip vertical
       for (const sx of [-1, 1]) for (let i = 0; i < 7; i++)
         gbox(detail, sx * .033, -.01, -.44 + i * .055, .012, .04, .026, polymer);
@@ -863,8 +1191,9 @@ function buildViewGun(kind) {
   gloveR.scale.set(.85, 1.15, 1.1); handR.add(gloveR);
   const sleeveR = new THREE.Mesh(new THREE.CylinderGeometry(.042, .056, .34, 12), camoMat);
   sleeveR.position.set(.1, -.24, .24); sleeveR.rotation.x = 1.18; sleeveR.rotation.z = -.32; handR.add(sleeveR);
+  let handL = null;
   if (kind !== 'deagle') {
-    const handL = new THREE.Group(); handL.name = 'hand'; handL.position.set(-.01, -.075, -.36); g.add(handL);
+    handL = new THREE.Group(); handL.name = 'hand'; handL.position.set(-.01, -.075, -.36); g.add(handL);
     const gloveL = new THREE.Mesh(new THREE.SphereGeometry(.046, 10, 8), gloveMat);
     gloveL.scale.set(.9, .8, 1.35); handL.add(gloveL);
     for (let i = 0; i < 4; i++) {
@@ -882,7 +1211,15 @@ function buildViewGun(kind) {
   const flash2 = flash.clone(); flash2.rotation.z = Math.PI / 2; g.add(flash2);
   // deslocamento extra só no retrato (pistola é curta e ficaria no centro)
   const portraitOffset = kind === 'deagle' ? { x: .055, y: -.06 } : kind === 'awp' ? { x: -.015, y: .01 } : { x: 0, y: 0 };
-  return { group: g, mag, muzzle, flash, flash2, kind, portraitOffset };
+  // bases p/ animação procedural estilo CS (sacar, recarga, balanço)
+  const hands = handL ? [handR, handL] : [handR];
+  for (const h of hands) h.userData.base = h.position.clone();
+  return {
+    group: g, mag, magCurve, charge, hands, handL, muzzle, flash, flash2, kind, portraitOffset,
+    magBaseY: mag ? mag.position.y : 0,
+    magCurveBaseY: magCurve ? magCurve.position.y : 0,
+    chargeBaseZ: charge ? charge.position.z : 0,
+  };
 }
 const gunRig = new THREE.Group();
 /* Layout responsivo da arma: no retrato o FOV horizontal encolhe muito
@@ -1033,7 +1370,7 @@ function applyPropModels() {
     if (wrap.userData.size.x > 0) wrap.scale.x = pl.w / wrap.userData.size.x; // largura = collider
     wrap.position.set(pl.x, pl.baseY, pl.z);
     wrap.rotation.y = pl.ry;
-    scene.add(wrap);
+    mapGroups.praca.add(wrap);
     pl.obj.visible = false;
   }
 }
@@ -1196,7 +1533,7 @@ const WEAPONS = {
   deagle: { label: 'DESERT EAGLE',      mag: 7,  reserve: 35, dmg: 52, headMul: 2.2, rpm: 220, auto: false, reload: 1.6, spread: .006, kick: .03 },
 };
 const player = {
-  skin: 'camo',
+  skin: 'camo', map: 'praca',
   joined: false, id: null, team: 'alpha', name: 'Jogador', room: 'GERAL',
   pos: new THREE.Vector3(0, 0, 48), velY: 0, onGround: true,
   yaw: 0, pitch: 0, hp: 100, armor: 100, alive: true,
@@ -1205,6 +1542,8 @@ const player = {
   ammo: { m4: { mag: 30, res: 90 }, awp: { mag: 5, res: 30 }, deagle: { mag: 7, res: 35 } },
   reloadingUntil: 0, reloadStart: 0, lastShot: 0, firing: false, aiming: false,
   bobPhase: 0, recoil: 0, stepAcc: 0,
+  drawStart: 0, drawUntil: 0, shotCount: 0,
+  swayX: 0, swayY: 0, lastYaw: null, lastPitch: null,
 };
 const remotes = new Map(); // id -> {data, soldier, tx,ty,tz,tyaw}
 let score = { alpha: 0, bravo: 0 };
@@ -1242,12 +1581,24 @@ function updateHUD() {
   $('scoreProgFill').style.width = (totalScore ? (score.alpha / totalScore) * 100 : 50) + '%';
   $('roomChip').textContent = 'Sala ' + player.room + ' · ' + humansOnline + ' online';
 }
+/* Animação de sacar estilo CS: arma sobe de baixo-direita girando até a
+   posição de prontidão. Recriada proceduralmente sobre a M4 livre atual —
+   o modelo animado do Sketchfab (port de mod CSS) exige conta p/ baixar
+   (download 401) e a origem dos assets é incerta, então não foi usado. */
+function startDraw(ms = 480) {
+  const now = performance.now();
+  player.drawStart = now;
+  player.drawUntil = now + ms;
+  player.lastYaw = player.yaw; player.lastPitch = player.pitch;
+  player.swayX = 0; player.swayY = 0;
+}
 function switchWeapon(kind) {
   if (!kind || player.current === kind) return;
   if (kind !== player.primary && kind !== player.secondary) return;
   player.current = kind;
   player.reloadingUntil = 0;
   for (const k in viewGuns) viewGuns[k].group.visible = k === kind;
+  startDraw(kind === 'awp' ? 650 : 480);
   AudioSys.burst({ dur: .06, freq: 2400, gain: .22 });
   updateHUD();
 }
@@ -1287,7 +1638,7 @@ function setConn(ok) {
 }
 function send(obj) { if (wsOpen) ws.send(JSON.stringify(obj)); }
 function sendJoin() {
-  send({ t: 'join', name: player.name, room: player.room, skin: player.skin });
+  send({ t: 'join', name: player.name, room: player.room, skin: player.skin, map: player.map });
 }
 function joinGame(room) {
   AudioSys.unlock();
@@ -1303,10 +1654,12 @@ function joinGame(room) {
 function handleMsg(m) {
   if (m.t === 'welcome') {
     player.id = m.id; player.team = m.team; player.room = m.room;
+    setMap(m.map);
     player.pos.set(m.x, 0, m.z); player.yaw = m.yaw; player.pitch = 0;
     player.hp = 100; player.armor = 100; player.alive = true;
     score = m.score; matchEndsAt = m.endsAt; humansOnline = m.humans;
     player.joined = true;
+    startDraw(650);
     $('menu').classList.add('hidden');
     $('hud').classList.remove('hidden');
     if (isTouch) $('touchUI').classList.remove('hidden');
@@ -1315,6 +1668,7 @@ function handleMsg(m) {
     updateHUD();
     if (!isTouch) (canvas.requestPointerLock && canvas.requestPointerLock() || Promise.resolve()).catch(()=>{});
   } else if (m.t === 'snap') {
+    if (m.map && m.map !== currentMap) setMap(m.map);
     score = m.score; matchEndsAt = m.endsAt; humansOnline = m.humans;
     const seen = new Set();
     for (const p of m.players) {
@@ -1364,6 +1718,7 @@ function handleMsg(m) {
     player.hp = 100; player.armor = 100; player.alive = true;
     const a = player.ammo[player.current];
     if (a.mag === 0 && a.res === 0) { a.mag = WEAPONS[player.current].mag; a.res = WEAPONS[player.current].reserve; }
+    startDraw(650);
     centerMsg('De volta à luta!', 1200);
     updateHUD();
   } else if (m.t === 'shot') {
@@ -1416,7 +1771,7 @@ setInterval(() => {
 /* convite */
 function inviteText() {
   const code = player.room || (($('roomCode').value || 'GERAL').toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'GERAL');
-  const link = location.origin + location.pathname + '#sala=' + code;
+  const link = location.origin + location.pathname + '#sala=' + code + '&mapa=' + (player.joined ? currentMap : player.map);
   return '🔥 Bora jogar STRIKE POINT comigo! Entra no link e toca em ENTRAR NA SALA ' + code + ': ' + link;
 }
 async function copyInvite() {
@@ -1573,6 +1928,7 @@ function tryShoot(now) {
   const w = WEAPONS[player.current], a = player.ammo[player.current];
   if (now - player.lastShot < 60000 / w.rpm) return;
   if (now < player.reloadingUntil) return;
+  if (now < player.drawUntil - 120) return; // ainda sacando a arma
   player.lastShot = now;
   if (a.mag <= 0) {
     AudioSys.dryFire();
@@ -1582,7 +1938,8 @@ function tryShoot(now) {
   }
   a.mag--;
   if (!w.auto) player.firing = false;
-  player.recoil = Math.min(.09, player.recoil + w.kick * 2.2);
+  player.shotCount++;
+  player.recoil = Math.min(.11, player.recoil + w.kick * 2.6);
   player.pitch = clamp(player.pitch + w.kick * .55, -1.45, 1.45);
   AudioSys.shot(player.current, 0);
   send({ t: 'shot', weapon: player.current });
@@ -1697,14 +2054,26 @@ function drawMinimap() {
   const S = 150, k = S / 124;
   const X = (x) => (x + 62) * k, Y = (z) => (z + 62) * k;
   mm.clearRect(0, 0, S, S);
-  mm.fillStyle = 'rgba(13,18,15,.94)'; mm.fillRect(0, 0, S, S);
+  mm.fillStyle = currentMap === 'favela' ? 'rgba(24,19,13,.94)' : 'rgba(13,18,15,.94)';
+  mm.fillRect(0, 0, S, S);
   // ruas
   mm.fillStyle = 'rgba(214,220,216,.34)';
   mm.fillRect(X(-5), 0, 10 * k, S);
   mm.fillRect(X(-37), 0, 10 * k, S); mm.fillRect(X(27), 0, 10 * k, S);
   for (const z of [-24, 0, 24]) mm.fillRect(0, Y(z - 5), S, 10 * k);
-  // quarteirões/prédios com contorno, como o minimapa da referência
+  // quarteirões: prédios (praça) ou casinhas coloridas (favela)
+  const favCols = ['rgba(217,160,91,.75)', 'rgba(201,111,74,.75)', 'rgba(127,168,184,.75)', 'rgba(168,184,127,.75)'];
+  let favIdx = 0;
   for (const bx of [-18, 18, -46, 46]) for (const bz of [-36, -12, 12, 36]) {
+    if (currentMap === 'favela') {
+      for (const ox of [-3.85, 3.85]) for (const oz of [-3.85, 3.85]) {
+        mm.fillStyle = favCols[favIdx++ % favCols.length];
+        mm.fillRect(X(bx + ox - 3.65), Y(bz + oz - 3.65), 7.3 * k, 7.3 * k);
+        mm.strokeStyle = 'rgba(255,240,220,.5)'; mm.lineWidth = 1;
+        mm.strokeRect(X(bx + ox - 3.65), Y(bz + oz - 3.65), 7.3 * k, 7.3 * k);
+      }
+      continue;
+    }
     mm.fillStyle = 'rgba(150,162,156,.5)';
     mm.fillRect(X(bx - 7.5), Y(bz - 7.5), 15 * k, 15 * k);
     mm.strokeStyle = 'rgba(235,240,238,.55)'; mm.lineWidth = 1;
@@ -1759,6 +2128,7 @@ function collide(pos, radius = .45) {
   pos.x = clamp(pos.x, -58, 58);
   pos.z = clamp(pos.z, -58, 58);
   for (const c of colliders) {
+    if (c.map !== currentMap) continue;
     const nx = clamp(pos.x, c.minX, c.maxX);
     const nz = clamp(pos.z, c.minZ, c.maxZ);
     const dx = pos.x - nx, dz = pos.z - nz;
@@ -1822,30 +2192,81 @@ function updatePlayer(dt, now) {
     camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 11));
     camera.updateProjectionMatrix();
   }
-  // arma: balanço, recuo, recarga, ADS
-  player.recoil = Math.max(0, player.recoil - dt * .55);
+  // arma em 1ª pessoa animada estilo CS: sacar, balanço ao andar/correr,
+  // respiração parado, sway ao virar a mira, recuo com recuperação,
+  // inclinação no ADS e recarga completa (pente + ferrolho + mão esquerda)
+  player.recoil *= Math.exp(-dt * 7.5); // recuperação suave do recuo
+  if (player.recoil < .0004) player.recoil = 0;
   const vg = viewGuns[player.current];
   const adsT = player.aiming ? 1 : 0;
   adsBlend = lerp(adsBlend, adsT, Math.min(1, dt * 12));
-  gunRig.position.x = lerp(gunRig.position.x, adsT ? 0 : gunLayout.x, Math.min(1, dt * 12));
-  gunRig.position.y = lerp(gunRig.position.y, (adsT ? gunLayout.adsY : gunLayout.y) + (keys.moving ? Math.sin(player.bobPhase * 2) * .006 : 0), Math.min(1, dt * 12));
-  gunRig.position.z = gunLayout.z + player.recoil;
+  const running = keys.moving && (keys.run || joyRun);
+  const bobAmp = (keys.moving && player.onGround ? (running ? 1.55 : 1) : 0) * (1 - adsBlend * .78);
+  const bobX = Math.sin(player.bobPhase) * .013 * bobAmp;
+  const bobY2 = Math.abs(Math.cos(player.bobPhase)) * .011 * bobAmp;
+  const breathe = keys.moving ? 0 : Math.sin(now * .0016) * .0035 * (1 - adsBlend * .6);
+  // sway: arma atrasa levemente ao virar a câmera e volta com mola
+  if (player.lastYaw === null) { player.lastYaw = player.yaw; player.lastPitch = player.pitch; }
+  let dYaw = player.yaw - player.lastYaw;
+  while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+  while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+  const dPitch = player.pitch - player.lastPitch;
+  player.lastYaw = player.yaw; player.lastPitch = player.pitch;
+  const swayScale = (1 - adsBlend * .65) / Math.max(dt, .001);
+  player.swayX = lerp(player.swayX, clamp(dYaw * swayScale * .006, -.055, .055), Math.min(1, dt * 14));
+  player.swayY = lerp(player.swayY, clamp(-dPitch * swayScale * .005, -.04, .04), Math.min(1, dt * 14));
+  // sacar: sobe de baixo-direita girando, com leve overshoot no fim
+  let drawX = 0, drawY = 0, drawZ = 0, drawRx = 0, drawRz = 0;
+  if (now < player.drawUntil) {
+    const dp = clamp((now - player.drawStart) / Math.max(player.drawUntil - player.drawStart, 1), 0, 1);
+    const e = 1 - Math.pow(1 - dp, 3);                    // easeOutCubic
+    const over = Math.sin(dp * Math.PI) * .012;           // assentamento
+    drawX = .09 * (1 - e); drawY = -.34 * (1 - e) + over;
+    drawZ = .13 * (1 - e); drawRx = .95 * (1 - e); drawRz = -.38 * (1 - e);
+  }
+  gunRig.position.x = lerp(gunRig.position.x, (adsT ? 0 : gunLayout.x) + bobX - player.swayX, Math.min(1, dt * 16));
+  gunRig.position.y = lerp(gunRig.position.y, (adsT ? gunLayout.adsY : gunLayout.y) + bobY2 + breathe + player.swayY, Math.min(1, dt * 16));
+  gunRig.position.z = gunLayout.z + player.recoil + drawZ;
   vg.group.position.set(
-    vg.portraitOffset.x * gunLayout.portrait * (1 - adsBlend),
-    vg.portraitOffset.y * gunLayout.portrait * (1 - adsBlend), 0);
-  gunRig.rotation.x = player.recoil * 1.5;
-  gunRig.rotation.z = keys.moving ? Math.sin(player.bobPhase) * .012 : 0;
-  if (player.reloadingUntil && vg.mag) {
+    vg.portraitOffset.x * gunLayout.portrait * (1 - adsBlend) + drawX,
+    vg.portraitOffset.y * gunLayout.portrait * (1 - adsBlend) + drawY, 0);
+  const recoilSide = (player.shotCount % 2 ? 1 : -1) * player.recoil * .35;
+  gunRig.rotation.x = player.recoil * 2.1 + drawRx + adsBlend * .035;
+  gunRig.rotation.y = player.swayX * 1.4;
+  gunRig.rotation.z = (keys.moving ? Math.sin(player.bobPhase) * .016 * bobAmp : 0)
+    + recoilSide + drawRz + adsBlend * .055; // inclinação leve ao mirar
+  // recarga completa em fases: pente sai, mão busca, pente entra, ferrolho
+  const seg = (p, a, b) => { const t = clamp((p - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  let magOut = 0, chargePull = 0, handToMag = 0, handToCharge = 0;
+  if (player.reloadingUntil) {
     const w = WEAPONS[player.current];
     const p = clamp((now - player.reloadStart) / (w.reload * 1000), 0, 1);
-    const dip = Math.sin(Math.min(1, p * 1.15) * Math.PI);
-    vg.mag.position.y = -.05 - dip * .17;
-    vg.mag.rotation.x = dip * .5;
-    gunRig.rotation.x += dip * .38;
-    gunRig.rotation.z += dip * .22;
+    magOut = seg(p, .02, .2) * (1 - seg(p, .46, .66));
+    handToMag = seg(p, 0, .16) * (1 - seg(p, .6, .72));
+    chargePull = seg(p, .72, .85) * (1 - seg(p, .87, .98));
+    handToCharge = seg(p, .66, .78) * (1 - seg(p, .9, 1));
+    const dip = Math.sin(Math.min(1, p * 1.12) * Math.PI);
+    gunRig.rotation.x += dip * .34;
+    gunRig.rotation.z += dip * .2;
+    gunRig.position.y -= dip * .025;
     $('reloadBar').style.width = (p * 100) + '%';
-  } else if (vg.mag) {
-    vg.mag.position.y = -.05; vg.mag.rotation.x = 0;
+  }
+  if (vg.mag) {
+    vg.mag.position.y = vg.magBaseY - magOut * .19;
+    vg.mag.rotation.x = magOut * .55;
+  }
+  if (vg.magCurve) {
+    vg.magCurve.position.y = vg.magCurveBaseY - magOut * .19;
+    vg.magCurve.rotation.x = magOut * .55;
+  }
+  if (vg.charge) vg.charge.position.z = vg.chargeBaseZ + chargePull * .085;
+  if (vg.handL) {
+    const b = vg.handL.userData.base;
+    vg.handL.position.set(
+      b.x + handToMag * .03,
+      b.y - handToMag * .17 + handToCharge * .13,
+      b.z + handToMag * .22 + handToCharge * .4);
+    vg.handL.rotation.x = handToMag * .5 - handToCharge * .35;
   }
   vg.flash.material.opacity = Math.max(0, vg.flash.material.opacity - dt * 14);
   vg.flash2.material.opacity = Math.max(0, vg.flash2.material.opacity - dt * 14);
@@ -1980,6 +2401,7 @@ $('leaveBtn').addEventListener('click', () => {
   $('hud').classList.add('hidden');
   $('menu').classList.remove('hidden');
   $('menuStatus').textContent = '';
+  setMap(player.map);
 });
 
 /* seleção de soldado (salva no aparelho) */
@@ -1996,6 +2418,26 @@ for (const b of document.querySelectorAll('#skinGrid button')) {
     player.skin = b.dataset.skin;
     try { localStorage.setItem('sp-skin', player.skin); } catch (e) {}
     paintSkinPick();
+/* seleção de mapa (salva no aparelho; quem cria a sala define o mapa) */
+try {
+  const savedMap = localStorage.getItem('sp-map');
+  if (MAP_INFO[savedMap]) player.map = savedMap;
+} catch (e) {}
+function paintMapPick() {
+  for (const b of document.querySelectorAll('#mapGrid button'))
+    b.classList.toggle('sel', b.dataset.map === player.map);
+}
+for (const b of document.querySelectorAll('#mapGrid button')) {
+  b.addEventListener('click', () => {
+    player.map = b.dataset.map;
+    try { localStorage.setItem('sp-map', player.map); } catch (e) {}
+    paintMapPick();
+    if (!player.joined) setMap(player.map); // prévia atrás do menu
+    AudioSys.unlock(); AudioSys.ui();
+  });
+}
+paintMapPick();
+setMap(player.map);
     AudioSys.unlock(); AudioSys.ui();
   });
 }
@@ -2003,6 +2445,8 @@ paintSkinPick();
 /* estado inicial: nick salvo + sala do link #sala=CÓDIGO */
 try { $('nick').value = localStorage.getItem('sp-nick') || ''; } catch (e) {}
 {
+  const mmHash = location.hash.match(/mapa=(praca|favela)/i);
+  if (mmHash) { player.map = mmHash[1].toLowerCase(); paintMapPick(); setMap(player.map); }
   const m = location.hash.match(/sala=([A-Za-z0-9_-]+)/i);
   if (m) {
     $('roomCode').value = m[1].toUpperCase();
