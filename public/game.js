@@ -930,8 +930,8 @@ for (let i = 0; i < 26; i++) {
 
 /* Troca o cenário visível + textos do HUD conforme o mapa da sala */
 const MAP_INFO = {
-  praca: { place: 'PRAÇA DE TREINAMENTO<br><span>Setor B · Corredor Central</span>', objective: 'Objetivo: Controlar o Setor B <span>◎</span>' },
-  favela: { place: 'FAVELA<br><span>Viela Central · Setor B</span>', objective: 'Objetivo: Controlar a Viela <span>◎</span>' },
+  praca: { place: 'PRAÇA DE TREINAMENTO<br><span>Setor B · Corredor Central</span>', objective: 'Objetivo: Controlar o Setor B <svg class="ic objIc" aria-hidden="true"><use href="#i-target"/></svg>' },
+  favela: { place: 'FAVELA<br><span>Viela Central · Setor B</span>', objective: 'Objetivo: Controlar a Viela <svg class="ic objIc" aria-hidden="true"><use href="#i-target"/></svg>' },
 };
 function setMap(name) {
   currentMap = MAP_INFO[name] ? name : 'praca';
@@ -1633,7 +1633,7 @@ function connect() {
 }
 function setConn(ok) {
   const el = $('connStatus');
-  el.textContent = ok ? '● online' : '● reconectando…';
+  el.innerHTML = '<i class="connDot"></i>' + (ok ? 'online' : 'reconectando…');
   el.className = ok ? 'ok' : 'bad';
 }
 function send(obj) { if (wsOpen) ws.send(JSON.stringify(obj)); }
@@ -1663,8 +1663,8 @@ function handleMsg(m) {
     $('menu').classList.add('hidden');
     $('hud').classList.remove('hidden');
     if (isTouch) $('touchUI').classList.remove('hidden');
-    centerMsg('Você é do time ' + (player.team === 'alpha' ? '🔵 ALPHA' : '🟠 BRAVO'));
-    toast('Sala ' + player.room + ' · toque em 🔗 Convite pra chamar os amigos');
+    centerMsg('Você é do time ' + (player.team === 'alpha' ? 'ALPHA' : 'BRAVO'));
+    toast('Sala ' + player.room + ' · toque em Convite pra chamar os amigos');
     updateHUD();
     if (!isTouch) (canvas.requestPointerLock && canvas.requestPointerLock() || Promise.resolve()).catch(()=>{});
   } else if (m.t === 'snap') {
@@ -1698,12 +1698,12 @@ function handleMsg(m) {
     addFeed(m);
     if (m.killerId === player.id) {
       player.money += m.headshot ? 400 : 300;
-      centerMsg(m.headshot ? '💥 HEADSHOT! +$400' : '☠ Abate! +$300', 1400);
+      centerMsg(m.headshot ? 'HEADSHOT! +$400' : 'Abate! +$300', 1400);
       updateHUD();
     }
     if (m.victimId === player.id) {
       player.alive = false; player.hp = 0;
-      centerMsg('☠ Você morreu — renascendo…', 2800);
+      centerMsg('Você morreu — renascendo…', 2800);
       AudioSys.hurt();
       updateHUD();
     }
@@ -1736,14 +1736,14 @@ function handleMsg(m) {
     const d = Math.hypot(m.x - player.pos.x, m.z - player.pos.z);
     AudioSys.explosion(d);
   } else if (m.t === 'join') {
-    if (m.name !== player.name) toast('👋 ' + m.name + ' entrou na sala (' + m.humans + ' online)');
+    if (m.name !== player.name) toast(m.name + ' entrou na sala (' + m.humans + ' online)');
     humansOnline = m.humans; updateHUD();
   } else if (m.t === 'leave') {
-    toast('👋 ' + m.name + ' saiu da sala');
+    toast(m.name + ' saiu da sala');
     humansOnline = m.humans; updateHUD();
   } else if (m.t === 'round') {
     score = m.score; matchEndsAt = m.endsAt; player.round++;
-    centerMsg('🏁 Nova partida! Placar zerado', 2600);
+    centerMsg('Nova partida! Placar zerado', 2600);
     updateHUD();
   }
 }
@@ -1752,7 +1752,7 @@ function addFeed(m) {
   const div = document.createElement('div');
   const kc = m.killerTeam === 'alpha' ? 'a' : 'b';
   const vc = m.victimTeam === 'alpha' ? 'a' : 'b';
-  div.innerHTML = `<span class="${kc}">${m.killer}</span> <span style="color:#fff">${m.headshot ? '⌖' : '▬▬╾'}</span> <span class="${vc}">${m.victim}</span>`;
+  div.innerHTML = `<span class="${kc}">${m.killer}</span> <svg class="ic feedIc${m.headshot ? ' hs' : ''}" aria-hidden="true"><use href="#i-${m.headshot ? 'target' : 'rifle'}"/></svg> <span class="${vc}">${m.victim}</span>`;
   feed.prepend(div);
   while (feed.children.length > 5) feed.lastChild.remove();
   setTimeout(() => div.remove(), 5200);
@@ -1772,13 +1772,13 @@ setInterval(() => {
 function inviteText() {
   const code = player.room || (($('roomCode').value || 'GERAL').toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'GERAL');
   const link = location.origin + location.pathname + '#sala=' + code + '&mapa=' + (player.joined ? currentMap : player.map);
-  return '🔥 Bora jogar STRIKE POINT comigo! Entra no link e toca em ENTRAR NA SALA ' + code + ': ' + link;
+  return 'Bora jogar STRIKE POINT comigo! Entra no link e toca em ENTRAR NA SALA ' + code + ': ' + link;
 }
 async function copyInvite() {
   const text = inviteText();
   try {
     await navigator.clipboard.writeText(text);
-    toast('🔗 Convite copiado! Cola no WhatsApp/Facebook');
+    toast('Convite copiado! Cola no WhatsApp/Facebook');
   } catch (e) {
     prompt('Copie o convite:', text);
   }
@@ -2033,7 +2033,7 @@ document.querySelectorAll('[data-buy]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const item = btn.dataset.buy;
     const prices = { awp: 4750, deagle: 700, armor: 650, nade: 300 };
-    if (player.money < prices[item]) { toast('💸 Dinheiro insuficiente — faça abates!'); return; }
+    if (player.money < prices[item]) { toast('Dinheiro insuficiente — faça abates!'); return; }
     player.money -= prices[item];
     if (item === 'awp') { player.primary = 'awp'; player.ammo.awp = { mag: 5, res: 30 }; switchWeapon('awp'); }
     if (item === 'deagle') { player.secondary = 'deagle'; player.ammo.deagle = { mag: 7, res: 35 }; switchWeapon('deagle'); }
@@ -2042,7 +2042,7 @@ document.querySelectorAll('[data-buy]').forEach((btn) => {
     AudioSys.buy();
     $('shopMoney').textContent = '$' + player.money;
     updateHUD();
-    toast('✅ Comprado!');
+    toast('Comprado!');
   });
 });
 $('shopClose').addEventListener('click', () => toggleShop(false));
@@ -2371,8 +2371,9 @@ function updateRemotes(dt, now) {
 function toggleSound() {
   AudioSys.unlock();
   AudioSys.setMuted(!AudioSys.muted);
-  $('soundBtn').textContent = AudioSys.muted ? '🔇' : '🔊';
-  $('soundBtnMenu').textContent = AudioSys.muted ? '🔇 Som desligado' : '🔊 Som ligado';
+  const sndIc = '<svg class="ic" aria-hidden="true"><use href="#i-' + (AudioSys.muted ? 'mute' : 'sound') + '"/></svg>';
+  $('soundBtn').innerHTML = sndIc;
+  $('soundBtnMenu').innerHTML = sndIc + (AudioSys.muted ? ' Som desligado' : ' Som ligado');
   if (!AudioSys.muted) AudioSys.ui();
 }
 $('soundBtn').addEventListener('click', toggleSound);
@@ -2451,7 +2452,7 @@ try { $('nick').value = localStorage.getItem('sp-nick') || ''; } catch (e) {}
   if (m) {
     $('roomCode').value = m[1].toUpperCase();
     $('joinBtn').textContent = 'ENTRAR NA SALA ' + m[1].toUpperCase();
-    $('menuStatus').textContent = 'Convite recebido! Toque em ENTRAR NA SALA ' + m[1].toUpperCase() + ' 🎮';
+    $('menuStatus').textContent = 'Convite recebido! Toque em ENTRAR NA SALA ' + m[1].toUpperCase();
   }
 }
 camera.position.set(0, 2.1, 52);
