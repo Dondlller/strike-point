@@ -85,3 +85,19 @@ Gun_Shoot e Death) para carregar leve no celular. `public/vendor-gltf.js`
 é o GLTFLoader/SkeletonUtils do three.js r160 (licença MIT, three.js
 authors) adaptado para script global. Se um GLB falhar ao carregar, o jogo
 usa os modelos procedurais originais como fallback.
+
+## Mapas
+
+Dois cenários jogáveis, escolhidos no menu (quem cria a sala define o mapa
+para todos; a escolha fica salva no aparelho e vai no convite `#mapa=`):
+
+- **Praça de Treinamento** — corredor urbano ao pôr do sol da referência.
+- **Favela** — vila lowpoly de casinhas coloridas empilhadas, telhados de
+  zinco, caixas d'água azuis, postes com fios, varais, escadarias, muros
+  pichados e viela central. Cenário procedural próprio, inspirado no modelo
+  "Slum Area Village Lowpoly", de 00amza (Sketchfab, CC Attribution —
+  https://sketchfab.com/3d-models/slum-area-village-lowpoly-b6877a2e54b844c5b96bc5eab80f2512);
+  o download no Sketchfab exige conta/token (API responde 401 sem
+  autenticação), então o modelo em si não foi utilizado. Os dois mapas têm
+  o mesmo layout jogável (viela/avenida central, laterais e travessas),
+  então spawns, rotas dos bots e colisões funcionam igual nos dois.
