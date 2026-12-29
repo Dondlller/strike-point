@@ -18,12 +18,16 @@
   <div id="place">PRAÇA DE TREINAMENTO<br><span>Setor B · Corredor Central</span></div>
 
   <div id="scorebar">
-    <div class="team alpha">ALPHA <b id="scoreAlpha">0</b></div>
-    <div id="clock"><b id="timer">5:00</b><span id="roomChip">Sala GERAL</span></div>
-    <div class="team bravo"><b id="scoreBravo">0</b> BRAVO</div>
+    <div class="team alpha"><span class="teamIcon">🛡</span>ALPHA <b id="scoreAlpha">0</b></div>
+    <div id="clock"><b id="timer">5:00</b><span id="roundChip">Rodada 1</span><span id="roomChip">Sala GERAL</span></div>
+    <div class="team bravo"><b id="scoreBravo">0</b> BRAVO<span class="teamIcon">◆</span></div>
   </div>
+  <div id="scoreProg"><i id="scoreProgFill"></i></div>
 
   <div id="feed"></div>
+  <div id="objective">Objetivo: Controlar o Setor B <span>◎</span></div>
+  <div id="distMarker" class="hidden"><i>◆</i><span id="distText">18 m</span></div>
+  <div id="compass"><div id="compassStrip"></div><b id="compassDir">N</b></div>
   <div id="connStatus" class="ok">● online</div>
 
   <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
@@ -35,7 +39,13 @@
     <div class="vrow"><span class="plus">+</span><b id="hpNum">100</b><div class="bar"><i id="hpBar"></i></div></div>
     <div class="vlabel">VIDA</div>
     <div class="vrow small"><span class="shield">🛡</span><span>COLETE <b id="armorNum">100</b></span><div class="bar armor"><i id="armorBar"></i></div></div>
-    <div id="moneyRow">💵 <b id="money">$800</b> &nbsp; 💣 <b id="nades">1</b></div>
+    <div id="moneyRow">💵 <b id="money">$800</b></div>
+    <div id="invRow">
+      <span class="invSlot">💣<small>×<b id="nades">1</b></small></span>
+      <span class="invSlot">🧨<small>×1</small></span>
+      <span class="invSlot key">4</span>
+      <span class="invSlot key">5</span>
+    </div>
   </div>
 
   <div id="ammoBox">
@@ -43,6 +53,7 @@
     <div id="weaponName">M4A1 · AUTOMÁTICO</div>
     <div id="reloadHint">Tecla R · Recarregar</div>
     <div id="reloadBarWrap"><i id="reloadBar"></i></div>
+    <svg id="weaponSil" viewBox="0 0 120 26" aria-hidden="true"><path d="M2 12h34l4-5h18l3 4h24l14-3 2 4-13 3v3h-9l-3 6h-7l2-6H52l-4 7H40l3-8H30l-3 5h-6l2-6H8l-3 4H2z" fill="#e8e2d4"/></svg>
   </div>
 
   <div id="topBtns">
