@@ -166,3 +166,67 @@ button.big:active{transform:scale(.985)}
 }
 
 .credits{font-size:11px;opacity:.65;margin:10px 0 0;line-height:1.45}
+
+/* ---------- Ícones SVG (sem emojis) ---------- */
+.ic{width:18px;height:18px;display:inline-block;vertical-align:-3px;flex:none}
+.teamIcon{display:inline-flex;margin:0 7px;opacity:.95}
+.teamIcon .ic{width:16px;height:16px}
+#objective .objIc{width:14px;height:14px;vertical-align:-2px;color:#ffcc80}
+#distMarker .distIc{width:13px;height:13px;display:block;margin:0 auto 1px;color:#ff5252}
+.connDot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px;box-shadow:0 0 6px currentColor}
+.shield{display:inline-flex;color:#cfd8dc}
+.shield .ic{width:17px;height:17px}
+#moneyRow{display:flex;align-items:center;gap:6px}
+.moneyIc{width:20px;height:20px;color:#a5d6a7}
+.invSlot .ic{width:17px;height:17px;color:#e8e2d4}
+#feed .feedIc{width:26px;height:13px;vertical-align:-1px;color:#fff}
+#feed .feedIc.hs{width:15px;height:15px;color:#ff5252}
+#topBtns button{display:inline-flex;align-items:center;gap:7px;min-height:38px}
+#topBtns .ic{width:18px;height:18px}
+#touchUI button{display:flex;align-items:center;justify-content:center}
+#touchUI button .ic{width:26px;height:26px}
+#fireBtn .ic{width:40px;height:40px}
+#shop h2{display:flex;align-items:center;gap:9px;letter-spacing:.08em}
+.shopIc{width:22px;height:22px;color:#ffb74d}
+.playIc{width:17px;height:17px;vertical-align:-2px;margin-right:6px}
+.pauseIc{width:20px;height:20px;vertical-align:-3px;color:#ffb74d}
+.menuRow button{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.menuRow .ic{width:17px;height:17px}
+
+/* ---------- Acabamento profissional ---------- */
+#minimap{border:1px solid rgba(255,255,255,.4);border-radius:3px;box-shadow:0 3px 14px rgba(0,0,0,.55),inset 0 0 0 1px rgba(0,0,0,.6)}
+#place{letter-spacing:.1em}
+#scorebar{border:1px solid rgba(255,255,255,.28);border-radius:3px;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+#scorebar .team{letter-spacing:.12em}
+#clock{border-left:1px solid rgba(255,255,255,.18);border-right:1px solid rgba(255,255,255,.18)}
+#feed div{border-right:3px solid rgba(255,183,77,.75);border-radius:2px;letter-spacing:.03em}
+#objective{border-left:3px solid #ffb74d;border-radius:2px;letter-spacing:.03em}
+#connStatus{border:1px solid rgba(255,255,255,.25);border-radius:3px;letter-spacing:.06em;text-transform:uppercase}
+#vitals,#ammoBox{background:linear-gradient(90deg,rgba(8,12,18,.55),rgba(8,12,18,0));padding:10px 14px 10px 10px;border-left:3px solid rgba(255,183,77,.8)}
+#ammoBox{background:linear-gradient(270deg,rgba(8,12,18,.55),rgba(8,12,18,0));border-left:0;border-right:3px solid rgba(255,183,77,.8);padding:10px 10px 10px 14px}
+.invSlot{border-radius:3px;background:rgba(8,12,18,.65)}
+#topBtns button{border-radius:4px;background:rgba(8,12,18,.72);letter-spacing:.04em}
+#topBtns button:active,#touchUI button:active{background:rgba(251,140,0,.45)}
+#touchUI button{border-width:1.5px;backdrop-filter:blur(2px)}
+#fireBtn{border-color:rgba(255,138,128,.75)}
+#centerMsg{letter-spacing:.06em;text-transform:uppercase}
+#toast{border-radius:4px;border-left:4px solid #ffb74d;letter-spacing:.02em}
+.menuCard{border-radius:6px;border-top:3px solid #fb8c00;clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
+.menuCard h1{letter-spacing:.08em;text-shadow:0 3px 0 rgba(0,0,0,.45)}
+.sub{letter-spacing:.04em;text-transform:uppercase;font-size:11px}
+.menuCard label,.skinPick>span{text-transform:uppercase;color:#ffcc80}
+.menuCard input{border-radius:4px;background:rgba(255,255,255,.06)}
+button.big{border-radius:4px;letter-spacing:.08em;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+.menuRow button{border-radius:4px;letter-spacing:.03em}
+.skinGrid button{border-radius:4px;padding:10px 2px 8px;background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.04));transition:border-color .12s,background .12s}
+.skinGrid button .pickIc{width:26px;height:26px;color:#e8e2d4}
+.skinGrid button b{font-size:11px;letter-spacing:.05em;text-transform:uppercase;margin-top:4px}
+.skinGrid button.sel{border-color:#ffb74d;background:linear-gradient(180deg,rgba(251,140,0,.42),rgba(251,140,0,.18))}
+.skinGrid button.sel .pickIc{color:#ffcc80}
+#shop{border-radius:6px;border-top:3px solid #fb8c00}
+.shopGrid button{border-radius:4px}
+#shopClose{border-radius:4px;letter-spacing:.06em}
+@media (max-width:700px){
+  #topBtns button{min-height:34px;padding:6px 9px}
+  .skinGrid button .pickIc{width:22px;height:22px}
+}
