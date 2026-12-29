@@ -230,3 +230,62 @@ button.big{border-radius:4px;letter-spacing:.08em;clip-path:polygon(10px 0,100% 
   #topBtns button{min-height:34px;padding:6px 9px}
   .skinGrid button .pickIc{width:22px;height:22px}
 }
+
+/* ---------- Pós-processamento leve (vinheta + calor do pôr do sol) ---------- */
+body::after{content:'';position:fixed;inset:0;z-index:3;pointer-events:none;
+  background:
+    radial-gradient(ellipse 118% 92% at 50% 42%,transparent 58%,rgba(24,10,4,.34) 100%),
+    linear-gradient(180deg,rgba(255,150,70,.07),transparent 34%,transparent 78%,rgba(30,14,6,.14));}
+.qualityGrid{grid-template-columns:repeat(3,1fr)!important}
+.qualityGrid button{padding:10px 4px 8px}
+.qualityGrid button b{font-size:12px}
+/* PC tela larga: HUD respira nas bordas, minimapa maior, menu mais largo */
+@media (min-width:1100px) and (pointer:fine){
+  #minimap{width:168px;height:168px;top:16px;left:16px}
+  #place{top:192px;left:18px;font-size:13px}
+  #feed{top:76px;right:18px;font-size:14px}
+  #objective{top:178px;right:18px}
+  #vitals{left:22px;bottom:20px}
+  #ammoBox{right:24px;bottom:20px}
+  #hpNum{font-size:46px}#ammoMag{font-size:52px}
+  .menuCard{width:min(520px,94vw)}
+  .menuCard h1{font-size:52px}
+}
+
+/* ---------- Placar TAB / Configurações / Conta ---------- */
+#scoreboard{position:fixed;inset:0;z-index:12;display:flex;align-items:center;justify-content:center;background:rgba(6,8,12,.45);pointer-events:none;padding:14px}
+.sbCard{background:rgba(10,14,20,.92);border:1px solid rgba(255,183,77,.5);border-top:3px solid #fb8c00;border-radius:6px;padding:18px 20px;width:min(680px,96vw);box-shadow:0 14px 48px rgba(0,0,0,.7)}
+.sbCard h2{margin:0 0 14px;text-align:center;letter-spacing:.1em;font-size:20px}
+.sbCard h2 .ic{width:20px;height:20px;color:#ffb74d;vertical-align:-3px}
+.sbCard h2 span{display:block;font-size:11px;opacity:.75;letter-spacing:.06em;margin-top:3px;font-weight:600}
+.sbCols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.sbTeam h3{margin:0 0 8px;font-size:15px;letter-spacing:.12em;display:flex;justify-content:space-between;padding:7px 10px;border-radius:3px}
+.sbTeam.alpha h3{background:linear-gradient(90deg,rgba(13,58,110,.9),rgba(21,101,192,.75))}
+.sbTeam.bravo h3{background:linear-gradient(90deg,rgba(230,81,0,.85),rgba(179,71,0,.75))}
+.sbTeam table{width:100%;border-collapse:collapse;font-size:13.5px}
+.sbTeam th{text-align:right;opacity:.7;font-size:11px;letter-spacing:.08em;padding:4px 6px}
+.sbTeam th:first-child{text-align:left}
+.sbTeam td{text-align:right;padding:5px 6px;border-top:1px solid rgba(255,255,255,.09);font-weight:700}
+.sbTeam td:first-child{text-align:left;font-weight:600;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sbTeam tr.me td{background:rgba(251,140,0,.2)}
+.sbTeam tr.dead td{opacity:.45}
+.sbTeam .botTag{font-size:9px;opacity:.65;border:1px solid rgba(255,255,255,.35);border-radius:2px;padding:0 3px;margin-left:5px;vertical-align:1px}
+.sbTeam .accTag{font-size:9px;color:#ffcc80;border:1px solid rgba(255,183,77,.6);border-radius:2px;padding:0 3px;margin-left:5px;vertical-align:1px}
+.sbHint{text-align:center;font-size:11px;opacity:.7;margin:12px 0 0}
+#settings,#account{position:fixed;inset:0;z-index:14;display:flex;align-items:center;justify-content:center;background:rgba(8,6,4,.62);overflow-y:auto;padding:14px}
+.settingsCard{width:min(440px,94vw)}
+.settingsCard h2{text-align:center;letter-spacing:.06em}
+.setRow{display:block;margin-bottom:14px}
+.setRow span{display:flex;justify-content:space-between;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#ffcc80;margin-bottom:6px}
+.setRow span b{color:#fff}
+.setRow input[type=range]{width:100%;accent-color:#fb8c00;height:28px;padding:0;border:0;background:transparent}
+.setCheck{display:flex!important;align-items:center;gap:9px;font-size:14px!important;text-transform:none!important;color:#fff!important;letter-spacing:0!important;margin:6px 0 14px}
+.setCheck input{width:20px;height:20px;accent-color:#fb8c00}
+.accountWho{text-align:center;font-size:16px}
+.accountWho b{color:#ffcc80}
+#accountStatus{min-height:18px;text-align:center;font-size:13px;color:#ffcc80;font-weight:600}
+@media (max-width:620px){
+  .sbCols{grid-template-columns:1fr;gap:10px}
+  .sbCard{padding:14px}
+  .sbTeam td:first-child{max-width:46vw}
+}

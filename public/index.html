@@ -33,6 +33,9 @@
 <symbol id="i-houses" viewBox="0 0 24 24"><path d="M3 11l5-5 5 5v9H3zM12 13l4.5-4L21 13v7h-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M6.5 20v-5h3v5M15.5 20v-4h2.5v4" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
 <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h4v16H7zM14 4h4v16h-4z" fill="currentColor"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c1.5-3.6 4.5-5.4 8-5.4s6.5 1.8 8 5.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 3h10v5a5 5 0 01-10 0zM7 4H4a3 3 0 003 4M17 4h3a3 3 0 01-3 4M12 13v4M8 21h8M10 17h4l.6 4H9.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
 <symbol id="i-rifle" viewBox="0 0 24 24"><path d="M1 13h9l2-3h4l1 2h6v2h-5l-1.5 3H14l1-3H9l-1.5 4H5l1-4H1z" fill="currentColor"/></symbol>
 </defs></svg>
 <canvas id="game"></canvas>
@@ -84,6 +87,7 @@
   <div id="topBtns">
     <button id="soundBtn" title="Som (M)" aria-label="Som"><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg></button>
     <button id="inviteBtn" title="Copiar convite da sala"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Convite</button>
+    <button id="scoreBtn" title="Placar (segurar TAB)" aria-label="Placar"><svg class="ic" aria-hidden="true"><use href="#i-trophy"/></svg></button>
     <button id="shopBtnHud" title="Loja (B)" aria-label="Loja"><svg class="ic" aria-hidden="true"><use href="#i-cart"/></svg></button>
   </div>
 
@@ -96,6 +100,76 @@
     <button id="aimBtn" aria-label="Mirar"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg></button>
     <button id="swapBtn" aria-label="Trocar de arma"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg></button>
     <button id="nadeBtn" aria-label="Granada"><svg class="ic" aria-hidden="true"><use href="#i-nade"/></svg></button>
+  </div>
+</div>
+
+<!-- Placar (segurar TAB) -->
+<div id="scoreboard" class="hidden">
+  <div class="sbCard">
+    <h2><svg class="ic" aria-hidden="true"><use href="#i-trophy"/></svg> PLACAR <span id="sbRoom"></span></h2>
+    <div class="sbCols">
+      <div class="sbTeam alpha">
+        <h3>ALPHA <b id="sbScoreAlpha">0</b></h3>
+        <table><thead><tr><th>Jogador</th><th>K</th><th>D</th><th>Ping</th></tr></thead><tbody id="sbAlpha"></tbody></table>
+      </div>
+      <div class="sbTeam bravo">
+        <h3>BRAVO <b id="sbScoreBravo">0</b></h3>
+        <table><thead><tr><th>Jogador</th><th>K</th><th>D</th><th>Ping</th></tr></thead><tbody id="sbBravo"></tbody></table>
+      </div>
+    </div>
+    <p class="sbHint">K = abates · D = mortes · solte o TAB para fechar</p>
+  </div>
+</div>
+
+<!-- Configurações -->
+<div id="settings" class="hidden">
+  <div class="menuCard settingsCard">
+    <h2><svg class="ic pauseIc" aria-hidden="true"><use href="#i-gear"/></svg> Configurações</h2>
+    <label class="setRow"><span>Sensibilidade do mouse <b id="mouseSensVal"></b></span>
+      <input id="mouseSens" type="range" min="0.3" max="2.5" step="0.05"></label>
+    <label class="setRow"><span>Sensibilidade do toque <b id="touchSensVal"></b></span>
+      <input id="touchSens" type="range" min="0.3" max="2.5" step="0.05"></label>
+    <div class="skinPick">
+      <span>Qualidade gráfica</span>
+      <div class="skinGrid qualityGrid" id="qualityGridSettings">
+        <button type="button" data-quality="auto"><b>Automático</b><small>PC alto · celular leve</small></button>
+        <button type="button" data-quality="high"><b>Alta</b><small>Máximo detalhe</small></button>
+        <button type="button" data-quality="light"><b>Leve</b><small>Mais FPS</small></button>
+      </div>
+    </div>
+    <label class="setRow"><span>Volume geral <b id="volMasterVal"></b></span>
+      <input id="volMaster" type="range" min="0" max="1" step="0.05"></label>
+    <label class="setRow"><span>Volume dos efeitos <b id="volSfxVal"></b></span>
+      <input id="volSfx" type="range" min="0" max="1" step="0.05"></label>
+    <label class="setCheck"><input id="muteCheck" type="checkbox"> Silenciar o jogo</label>
+    <button id="settingsClose" class="big">FECHAR</button>
+  </div>
+</div>
+
+<!-- Conta do jogador -->
+<div id="account" class="hidden">
+  <div class="menuCard settingsCard">
+    <h2><svg class="ic pauseIc" aria-hidden="true"><use href="#i-user"/></svg> Conta do jogador</h2>
+    <div id="accountLogged" class="hidden">
+      <p class="accountWho">Logado como <b id="accountName"></b></p>
+      <p class="help">Seu nick no jogo é o nome da conta. A sessão fica salva neste aparelho.</p>
+      <button id="logoutBtn" class="big alt">SAIR DA CONTA</button>
+    </div>
+    <div id="accountForm">
+      <label>Usuário
+        <input id="accUser" maxlength="18" placeholder="Ex.: AlemaoTec" autocomplete="username">
+      </label>
+      <label>Senha
+        <input id="accPass" type="password" maxlength="72" placeholder="Mínimo 6 caracteres" autocomplete="current-password">
+      </label>
+      <button id="loginBtn" class="big">ENTRAR</button>
+      <button id="registerBtn" class="big alt">CRIAR CONTA</button>
+      <p class="help">Sem conta também dá: feche e jogue como visitante com qualquer nick.
+      Aviso honesto: o servidor grátis tem disco temporário, então as contas podem
+      ser apagadas quando o jogo for atualizado.</p>
+    </div>
+    <p id="accountStatus"></p>
+    <button id="accountClose" class="big alt">FECHAR</button>
   </div>
 </div>
 
@@ -126,6 +200,9 @@
         <button type="button" data-skin="swat"><svg class="ic pickIc" aria-hidden="true"><use href="#i-shield"/></svg><b>SWAT</b><small>Policial</small></button>
         <button type="button" data-skin="desert"><svg class="ic pickIc" aria-hidden="true"><use href="#i-desert"/></svg><b>Deserto</b><small>Areia</small></button>
         <button type="button" data-skin="specops"><svg class="ic pickIc" aria-hidden="true"><use href="#i-skull"/></svg><b>Op. Especiais</b><small>Preto</small></button>
+        <button type="button" data-skin="morador"><svg class="ic pickIc" aria-hidden="true"><use href="#i-user"/></svg><b>Morador</b><small>Boné e camiseta</small></button>
+        <button type="button" data-skin="motoqueiro"><svg class="ic pickIc" aria-hidden="true"><use href="#i-helmet"/></svg><b>Motoqueiro</b><small>Capacete</small></button>
+        <button type="button" data-skin="policial"><svg class="ic pickIc" aria-hidden="true"><use href="#i-shield"/></svg><b>Policial</b><small>Uniforme azul</small></button>
       </div>
     </div>
     <div class="skinPick">
@@ -135,11 +212,23 @@
         <button type="button" data-map="favela"><svg class="ic pickIc" aria-hidden="true"><use href="#i-houses"/></svg><b>Favela</b><small>Viela</small></button>
       </div>
     </div>
+    <div class="skinPick">
+      <span>Qualidade gráfica</span>
+      <div class="skinGrid qualityGrid" id="qualityGrid">
+        <button type="button" data-quality="auto"><b>Automático</b><small>PC alto · celular leve</small></button>
+        <button type="button" data-quality="high"><b>Alta</b><small>Máximo detalhe</small></button>
+        <button type="button" data-quality="light"><b>Leve</b><small>Mais FPS</small></button>
+      </div>
+    </div>
     <label>Código da sala
       <input id="roomCode" maxlength="16" placeholder="GERAL" autocomplete="off" autocapitalize="characters">
     </label>
     <button id="quickBtn" class="big"><svg class="ic playIc" aria-hidden="true"><use href="#i-play"/></svg> ENTRAR RÁPIDO — SALA GERAL</button>
     <button id="joinBtn" class="big alt">ENTRAR NA SALA</button>
+    <div class="menuRow">
+      <button id="accountBtnMenu"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg> <span id="accountBtnLabel">Conta / Entrar</span></button>
+      <button id="settingsBtnMenu"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg> Configurações</button>
+    </div>
     <div class="menuRow">
       <button id="soundBtnMenu"><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg> Som ligado</button>
       <button id="copyInviteMenu"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg> Copiar convite</button>
@@ -147,7 +236,7 @@
     <p id="menuStatus"></p>
     <p class="credits">Modelos 3D livres (CC0): soldados e armas de <b>Quaternius</b> (Poly Pizza) e <b>Mint</b> (soldado 2ª Guerra e operações especiais). Loader glTF do three.js (MIT). Mapa Favela: cenário procedural próprio, inspirado no modelo CC BY “Slum Area Village Lowpoly”, de 00amza (Sketchfab).</p>
     <div class="help">
-      <div><b>PC:</b> WASD andar · mouse mirar · clique atirar · R recarregar · B loja · G granada · Shift correr · Espaço pular</div>
+      <div><b>PC:</b> WASD andar · mouse mirar · clique atirar · R recarregar · B loja · G granada · Shift correr · Espaço pular · segurar TAB = placar</div>
       <div><b>Celular:</b> joystick esquerdo · arrastar p/ mirar · botão de tiro · vire o aparelho deitado</div>
     </div>
   </div>
@@ -157,6 +246,7 @@
   <div class="menuCard small">
     <h2><svg class="ic pauseIc" aria-hidden="true"><use href="#i-pause"/></svg> Pausado</h2>
     <button id="resumeBtn" class="big">VOLTAR AO JOGO</button>
+    <button id="settingsBtnPause" class="big alt">CONFIGURAÇÕES</button>
     <button id="leaveBtn" class="big alt">SAIR DA SALA</button>
   </div>
 </div>
