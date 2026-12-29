@@ -793,6 +793,69 @@ function buildViewGun(kind) {
     // seletor e retém do carregador
     const sel = new THREE.Mesh(new THREE.CylinderGeometry(.014, .014, .02, 10), gunDark);
     sel.rotation.z = Math.PI / 2; sel.position.set(.04, -.01, .08); detail.add(sel);
+    if (kind === 'm4') {
+      // M4 detalhada no estilo da referência do Daniel (a "Arma M4" do
+      // Sketchfab não é baixável e não tem licença declarada — API:
+      // isDownloadable=false, license vazia, download 401; reforçamos a
+      // arma livre atual com detalhes procedurais em vez de copiar o modelo)
+      const steel = new THREE.MeshStandardMaterial({ color: 0x2e3338, roughness: .32, metalness: .85 });
+      const polymer = new THREE.MeshStandardMaterial({ color: 0x1f2225, roughness: .72, metalness: .15 });
+      // janela de ejeção + tampa + forward assist (lado direito, visível p/ o jogador)
+      gbox(detail, .031, .018, -.02, .006, .032, .11, steel);
+      gbox(detail, .033, .018, -.02, .004, .024, .09, polymer);
+      const fa = new THREE.Mesh(new THREE.CylinderGeometry(.011, .013, .035, 10), steel);
+      fa.rotation.z = 1.1; fa.position.set(.04, -.005, .045); detail.add(fa);
+      // alavanca de manejo atrás da mira
+      gbox(detail, 0, .045, .16, .075, .014, .03, steel);
+      gbox(detail, -.045, .045, .165, .03, .02, .035, polymer);
+      gbox(detail, .045, .045, .165, .03, .02, .035, polymer);
+      // trilhos laterais e inferior do guarda-mão + grip vertical
+      for (const sx of [-1, 1]) for (let i = 0; i < 7; i++)
+        gbox(detail, sx * .033, -.01, -.44 + i * .055, .012, .04, .026, polymer);
+      for (let i = 0; i < 7; i++) gbox(detail, 0, -.052, -.44 + i * .055, .045, .012, .026, polymer);
+      const vgrip = gbox(detail, 0, -.105, -.34, .034, .09, .042, polymer); vgrip.rotation.x = .12;
+      for (let i = 0; i < 3; i++) gbox(detail, 0, -.085 - i * .022, -.345 + i * .003, .038, .008, .046, steel);
+      // mira dianteira com poste e proteções laterais
+      gbox(detail, 0, .085, -.5, .008, .055, .01, steel);
+      gbox(detail, -.026, .07, -.5, .01, .05, .014, steel);
+      gbox(detail, .026, .07, -.5, .01, .05, .014, steel);
+      gbox(detail, 0, .045, -.5, .06, .016, .03, steel);
+      // quebra-chamas com fendas
+      const fh = new THREE.Mesh(new THREE.CylinderGeometry(.017, .017, .07, 12), steel);
+      fh.rotation.x = Math.PI / 2; fh.position.set(0, .008, -.72); detail.add(fh);
+      for (let i = 0; i < 3; i++) gbox(detail, 0, .008, -.745 + i * .02, .038, .008, .008, polymer);
+      // coronha telescópica com tubo, trava e soleira
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, .16, 10), steel);
+      tube.rotation.x = Math.PI / 2; tube.position.set(0, .01, .24); detail.add(tube);
+      gbox(detail, 0, -.02, .33, .05, .1, .17, polymer);
+      gbox(detail, 0, -.085, .3, .04, .03, .09, polymer);
+      gbox(detail, 0, -.03, .425, .055, .15, .025, polymer);
+      for (let i = 0; i < 4; i++) gbox(detail, .027, -.01 - i * .024, .3, .004, .012, .1, steel);
+      // guarda-mato + gatilho + empunhadura com frisos
+      gbox(detail, 0, -.075, .02, .014, .012, .11, steel);
+      const trig = gbox(detail, 0, -.055, .045, .01, .04, .014, steel); trig.rotation.x = .25;
+      for (let i = 0; i < 4; i++) {
+        const rib = gbox(detail, 0, -.085 - i * .026, .105 + i * .009, .046, .009, .06, polymer);
+        rib.rotation.x = .3;
+      }
+      // nervuras do carregador curvo
+      for (let i = 0; i < 5; i++) {
+        const rib = gbox(magCurve, 0, -.04 - i * .042, .004 + i * .016, .047, .008, .067, steel);
+        rib.rotation.x = .1 + i * .11;
+      }
+      // marcações gravadas no receptor (textura procedural)
+      const mc = document.createElement('canvas'); mc.width = 256; mc.height = 64;
+      const mg = mc.getContext('2d');
+      mg.fillStyle = '#2b2f34'; mg.fillRect(0, 0, 256, 64);
+      mg.fillStyle = 'rgba(220,225,230,.85)'; mg.font = 'bold 22px Arial';
+      mg.fillText('M4A1  5.56mm', 14, 28);
+      mg.font = '15px Arial'; mg.fillStyle = 'rgba(200,205,210,.6)';
+      mg.fillText('STRIKE POINT · AUTO', 14, 52);
+      const markTex = new THREE.CanvasTexture(mc);
+      const mark = new THREE.Mesh(new THREE.PlaneGeometry(.17, .042),
+        new THREE.MeshStandardMaterial({ map: markTex, roughness: .45, metalness: .5 }));
+      mark.position.set(.032, -.028, .02); mark.rotation.y = Math.PI / 2; detail.add(mark);
+    }
   }
   // mãos com luva + mangas camufladas
   const handR = new THREE.Group(); handR.name = 'hand'; handR.position.set(.01, -.13, kind === 'deagle' ? .03 : .1); g.add(handR);
