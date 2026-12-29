@@ -65,6 +65,20 @@ Não contornamos autenticação; usamos equivalentes livres CC0:
 | `public/models/barrier.glb` | Barrier Large | Quaternius | CC0 1.0 | https://poly.pizza/m/gLbBiYwt7l |
 | `public/models/sandbags.glb` | Sack Trench | Quaternius | CC0 1.0 | https://poly.pizza/m/LW3jwpPfiN |
 | `public/models/barrel.glb` | Barrel | Quaternius | CC0 1.0 | https://poly.pizza/m/ONdghDBByN |
+| `public/models/soldier-ww2.glb` | World War II Soldier | Mint | CC0 1.0 | https://mint.gg/free-3d-models/world-war-ii-soldier |
+| `public/models/soldier-specops.glb` | Special Forces Soldier | Mint | CC0 1.0 | https://mint.gg/free-3d-models/special-forces-soldier |
+
+Seleção de soldado no menu (salva no aparelho e enviada ao servidor, então
+os outros jogadores veem a escolha; bots variam): **Camuflado** (soldado
+2ª Guerra do Mint), **SWAT** (Quaternius, animado), **Deserto** (mesmo
+modelo 2ª Guerra com tingimento areia) e **Operações Especiais**
+(soldado mascarado de preto do Mint + máscara de caveira genérica feita
+no código). São modelos genéricos livres — nenhum personagem de outro
+jogo. Os soldados do Mint são estáticos e ganham animação procedural
+(balanço, inclinação ao correr e queda ao morrer); as texturas foram
+reduzidas (512/256 px) para carregar leve no celular. A identificação
+por time continua: nome, anel no chão, faixa no capacete e braçadeira
+azuis (Alpha) ou laranja (Bravo).
 
 O SWAT teve as animações não usadas removidas (restam Idle_Gun, Run, Walk,
 Gun_Shoot e Death) para carregar leve no celular. `public/vendor-gltf.js`
