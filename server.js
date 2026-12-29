@@ -76,9 +76,11 @@ const MATCH_MS = 5 * 60 * 1000;
 const rooms = new Map();
 let nextId = 1;
 
-function makeRoom(code) {
+const MAPS = ['praca', 'favela'];
+function cleanMap(v) { return MAPS.includes(v) ? v : 'praca'; }
+function makeRoom(code, map) {
   return {
-    code, players: new Map(), bots: new Map(),
+    code, map: cleanMap(map), players: new Map(), bots: new Map(),
     score: { alpha: 0, bravo: 0 },
     endsAt: Date.now() + MATCH_MS,
     botSeq: 0,
@@ -262,7 +264,7 @@ setInterval(() => {
     }
     tickBots(room, now, dt);
     broadcast(room, {
-      t: 'snap', score: room.score, endsAt: room.endsAt,
+      t: 'snap', map: room.map, score: room.score, endsAt: room.endsAt,
       humans: room.players.size,
       players: allEntities(room).map(publicState),
     });
@@ -279,7 +281,7 @@ wss.on('connection', (ws) => {
     if (m.t === 'join' && !me) {
       const code = cleanRoomCode(m.room);
       room = rooms.get(code);
-      if (!room) { room = makeRoom(code); rooms.set(code, room); }
+      if (!room) { room = makeRoom(code, m.map); rooms.set(code, room); }
       const team = humanCount(room, 'alpha') <= humanCount(room, 'bravo') ? 'alpha' : 'bravo';
       const s = spawnPos(room, team);
       me = {
@@ -292,11 +294,11 @@ wss.on('connection', (ws) => {
       room.players.set(me.id, me);
       balanceBots(room);
       ws.send(JSON.stringify({
-        t: 'welcome', id: me.id, team, room: code,
+        t: 'welcome', id: me.id, team, room: code, map: room.map,
         x: me.x, z: me.z, yaw: me.yaw,
         score: room.score, endsAt: room.endsAt, humans: room.players.size,
       }));
-      broadcast(room, { t: 'join', name: me.name, team, humans: room.players.size });
+      broadcast(room, { t: 'join', name: me.name, team, humans: room.players.size, map: room.map });
       return;
     }
     if (!me || !room) return;
