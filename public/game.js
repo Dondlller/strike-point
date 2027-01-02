@@ -4875,7 +4875,9 @@ for (const b of document.querySelectorAll('#skinGrid button')) {
     AudioSys.unlock(); AudioSys.ui();
   });
 }
-paintSkinPick();
+/* paintSkinPick() inicial fica p/ depois do catálogo da loja (SHOP_ITEMS):
+   chamar aqui lançava ReferenceError (TDZ) e matava o script antes de
+   ligar os botões de login/convidado. */
 /* seleção de mapa (salva no aparelho; quem cria a sala define o mapa) */
 try {
   const savedMap = localStorage.getItem('sp-map');
@@ -5462,6 +5464,7 @@ for (const b of document.querySelectorAll('#quickRow button')) {
 for (const [id, kind] of [['invHe', 'he'], ['invSmoke', 'smoke'], ['invFlash', 'flash']]) {
   $(id).addEventListener('click', () => throwNade(kind));
 }
+paintSkinPick();
 paintModePick();
 paintWskinPick();
 fetchRanking();
@@ -5473,11 +5476,9 @@ function enterLobby() {
   inLobby = true;
   $('authGate').classList.add('hidden');
   $('menu').classList.remove('hidden');
-  paintAccount();
-  paintSkinPick();
-  paintModePick();
-  paintWskinPick();
-  fetchRanking();
+  for (const paint of [paintAccount, paintSkinPick, paintModePick, paintWskinPick, fetchRanking]) {
+    try { paint(); } catch (e) { /* pintura falhou: lobby abre mesmo assim */ }
+  }
   if (!ws || ws.readyState > 1) connect();
   else if (wsOpen && !wantJoin) requestRooms();
 }
@@ -5526,23 +5527,46 @@ $('createRoomBtn').addEventListener('click', () => {
 });
 setInterval(() => { if (inLobby && !player.joined) requestRooms(); }, 6000);
 
+function gateError(msg) {
+  const st = $('gateStatus');
+  if (st) st.textContent = msg;
+  try { toast(msg); } catch (e) {}
+}
+function enterWatchdog() {
+  setTimeout(() => {
+    if (!$('authGate').classList.contains('hidden'))
+      gateError('A entrada travou. Toca de novo em ENTRAR COMO CONVIDADO ou recarrega a página.');
+  }, 3000);
+}
 function enterAsGuest() {
-  AudioSys.unlock();
-  const nick = ($('gateNick').value || $('nick').value || '').trim();
-  if (nick) $('nick').value = nick;
-  try { if (nick) localStorage.setItem('sp-nick', nick); } catch (e) {}
-  enterLobby();
-  toast('Bem-vindo, ' + (nick || 'convidado') + '! Escolhe uma sala.');
+  try {
+    AudioSys.unlock();
+    const nick = ($('gateNick').value || $('nick').value || '').trim();
+    if (nick) $('nick').value = nick;
+    try { if (nick) localStorage.setItem('sp-nick', nick); } catch (e) {}
+    enterLobby();
+    toast('Bem-vindo, ' + (nick || 'convidado') + '! Escolhe uma sala.');
+  } catch (e) {
+    gateError('Não deu pra entrar agora. Tenta de novo ou recarrega a página.');
+  }
+  enterWatchdog();
 }
 $('gateGuest').addEventListener('click', enterAsGuest);
 $('gateGuest2').addEventListener('click', enterAsGuest);
-$('gateContinue').addEventListener('click', () => { AudioSys.unlock(); enterLobby(); });
+$('gateContinue').addEventListener('click', () => { try { AudioSys.unlock(); enterLobby(); } catch (e) { gateError('Não deu pra entrar agora. Tenta de novo ou recarrega a página.'); } enterWatchdog(); });
 async function gateAccount(kind) {
   AudioSys.unlock();
   $('accUser').value = $('gateUser').value.trim();
   $('accPass').value = $('gatePass').value;
   $('gateStatus').textContent = kind === 'register' ? 'Criando conta…' : 'Entrando…';
-  await doAccountAction(kind); // sucesso chama enterLobby()
+  try {
+    await Promise.race([
+      doAccountAction(kind), // sucesso chama enterLobby()
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000)),
+    ]);
+  } catch (e) {
+    gateError('O servidor demorou pra responder. Confere a internet e tenta de novo.');
+  }
   if (!ACCOUNT.username) $('gateStatus').textContent = $('accountStatus').textContent;
   $('gatePass').value = '';
 }
@@ -5569,3 +5593,5 @@ if (SETTINGS.muted && !AudioSys.muted) { /* AudioSys já nasce mudo; só pinta o
     setTimeout(() => joinGame(q.get('entrar')), 350);
   }
 }
+
+window.__spReady = true;
