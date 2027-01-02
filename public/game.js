@@ -244,10 +244,12 @@ function updateSunShadow(focus) {
    Leve = render direto com ACES do renderer + vinheta CSS. */
 const GRADE = {
   // Praça: pôr do sol dourado. Favela: fim de tarde mais quente e saturado.
-  praca:  { fog: 0xe09a68, fogNear: 58, fogFar: 225, exposure: 1.38, postExposure: 1.24,
+  praca:  { fog: 0xe09a68, fogNear: 58, fogFar: 250, exposure: 1.38, postExposure: 1.24,
             contrast: .10, saturation: 1.13, warm: .50, sun: 0xffa860, sunInt: 3.4, hemiInt: .85 },
-  favela: { fog: 0xd98d5f, fogNear: 52, fogFar: 210, exposure: 1.32, postExposure: 1.17,
-            contrast: .12, saturation: 1.19, warm: .65, sun: 0xff9a52, sunInt: 3.2, hemiInt: .80 },
+  // névoa mais longe na Favela: o morro do fundo precisa aparecer com
+  // casinhas e cor, não virar silhueta chapada atrás da viela
+  favela: { fog: 0xd98d5f, fogNear: 58, fogFar: 245, exposure: 1.32, postExposure: 1.17,
+            contrast: .12, saturation: 1.19, warm: .65, sun: 0xff9a52, sunInt: 3.2, hemiInt: .95 },
 };
 let gradeMap = 'praca';
 const POST = { rt: null, scene: null, cam: null, mat: null, ok: false };
@@ -1143,10 +1145,16 @@ for (let i = 0; i < 26; i++) {
   const a = (i / 26) * Math.PI * 2;
   const r = 105 + Math.random() * 45;
   const h = 16 + Math.random() * 34;
+  // skyline da Praça com brilho quente próprio: a face contra o sol não
+  // pode virar bloco preto; e entra no grupo da Praça (antes ia p/ a
+  // cena e aparecia também atrás do morro da Favela)
   const m = new THREE.Mesh(new THREE.BoxGeometry(13, h, 13),
-    new THREE.MeshStandardMaterial({ color: 0x8a6f5c, roughness: 1 }));
+    new THREE.MeshStandardMaterial({
+      color: [0xa88468, 0x9c7a5e, 0xb08a6a, 0x8f7460][i % 4], roughness: 1,
+      emissive: 0x7a4e30, emissiveIntensity: .55,
+    }));
   m.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r);
-  scene.add(m);
+  mapAdd(m);
 }
 
 
@@ -1488,32 +1496,51 @@ addGroundDetail(mapGroups.praca, 987654, 9);
   /* --- Capricho visual da Favela --- */
   {
     // morro ao fundo com centenas de casinhas coloridas (instanciado):
-    // a favela continua além dos muros, como numa foto de verdade
-    const hillMat = stdMat({ map: texDirt, color: 0x7a7a52, roughness: 1 }, .8, .18);
+    // a favela continua além dos muros, como numa foto de verdade.
+    // CORREÇÃO da silhueta preta: a face do morro que olha p/ a viela
+    // fica CONTRA o sol (sol em -x/-z), então ela só recebe céu/fill.
+    // Antes: textura de terra escura (#7d6a52) multiplicada por cor
+    // escura (0x7a7a52) = albedo quase preto em linear, e o contraste
+    // do filtro cinema esmagava o resto. Agora o albedo é claro e o
+    // material tem emissivo quente com a própria textura: o morro lê
+    // como terra/vegetação de fim de tarde nos dois caminhos (filtro
+    // cinema em HDR e render direto/Leve), sem depender do sol.
+    const hillMat = stdMat({
+      map: texDirt, color: 0xe8d9b0, roughness: 1, flatShading: true,
+      emissive: 0xd9905a, emissiveMap: texDirt, emissiveIntensity: .85,
+    }, .12, .5);
     for (const [hx, hz, ry] of [[0, -118, 0], [-118, 0, Math.PI / 2], [118, 0, -Math.PI / 2], [0, 128, Math.PI]]) {
-      const hill = new THREE.Mesh(new THREE.ConeGeometry(105, 52, 24, 1), hillMat);
+      const hill = new THREE.Mesh(new THREE.ConeGeometry(105, 52, 32, 3), hillMat);
       hill.position.set(hx, 8, hz); hill.rotation.y = ry;
       hill.scale.set(1.25, 1, .62);
       mapGroups.favela.add(hill);
     }
     const hillHouses = new THREE.InstancedMesh(
       new THREE.BoxGeometry(3.4, 2.6, 3.2),
-      stdMat({ map: houseMats[0].map, roughness: .95 }, .4, .3), 420);
+      stdMat({
+        map: houseMats[0].map, roughness: .95,
+        emissive: 0xc47a44, emissiveMap: houseMats[0].map, emissiveIntensity: .5,
+      }, .15, .45), 420);
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
     const palette = [0xd9a05b, 0xc96f4a, 0x7fa8b8, 0xb8b09a, 0xa8b87f, 0xc98ba6, 0xe0c184, 0x9c6b4f, 0xe8e0cc];
     for (let i = 0; i < 420; i++) {
       const side = i % 4;
-      const along = (rnd() - .5) * 190;
-      const depth = 74 + rnd() * 58;
-      const height = 3 + Math.max(0, (depth - 70)) * .42 + rnd() * 7;
+      const along = (rnd() - .5) * 170;
+      const depth = 78 + rnd() * 50;
+      // casinha SENTADA na encosta do cone (antes a altura era uma
+      // fórmula solta e metade ficava enterrada dentro do morro,
+      // deixando a cúpula lisa e preta): raio normalizado do cone
+      // (x*1.25=131, z*.62=65, topo y=34, base y=-18)
+      const rN = Math.sqrt((along / 131) ** 2 + ((depth - 118) / 65) ** 2);
+      const height = Math.min(30, Math.max(1.5, 34 - 52 * rN) + 1.2 + rnd() * 1.5);
       let x = along, z = -depth;
       if (side === 1) { x = -depth; z = along; }
       if (side === 2) { x = depth; z = along; }
       if (side === 3) { x = along; z = depth + 10; }
       dummy.position.set(x, height, z);
       dummy.rotation.set(0, rnd() * Math.PI, 0);
-      const sc = .8 + rnd() * 1.15;
+      const sc = 1 + rnd() * 1.3;
       dummy.scale.set(sc, sc * (.8 + rnd() * .7), sc);
       dummy.updateMatrix();
       hillHouses.setMatrixAt(i, dummy.matrix);
