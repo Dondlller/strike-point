@@ -89,7 +89,7 @@ const LoadScreen = {
     this.hideTimer = setTimeout(() => { if (this.mode === 'boot') this.hide(); }, wait + 180);
   },
   showMatch() {
-    this.mode = 'match'; this.welcomed = false; this.pct = 0;
+    this.mode = 'match'; this.welcomed = false; this.snapped = false; this.pct = 0;
     const zombie = player.mode === 'zombie';
     const mapName = player.map === 'favela' ? 'FAVELA' : 'PRAÇA';
     const title = this.el('loadTitle'), sub = this.el('loadSub'), obj = this.el('loadObj');
@@ -127,7 +127,10 @@ const LoadScreen = {
     this.hideTimer = setTimeout(() => { if (this.mode === 'match') { this.stage(100, 'Pronto!'); this.hide(); } }, 2600);
   },
   matchFirstSnap() {
-    if (this.mode !== 'match' || !this.welcomed) return;
+    // só o PRIMEIRO snapshot: chamar a cada snapshot (90 ms) resetava o
+    // timer de esconder (260 ms) e a tela de carregamento nunca saía
+    if (this.mode !== 'match' || !this.welcomed || this.snapped) return;
+    this.snapped = true;
     this.stage(100, 'Pronto!');
     clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => { if (this.mode === 'match') this.hide(); }, 260);
@@ -2116,22 +2119,24 @@ const texPolymer = canvasTex(256, 256, (g, w, h) => {
    contra o sol. Aqui a base é média-clara, com manchas de contraste
    alto, trama de tecido e costura — lê como pano em qualquer luz. */
 const texSleeve = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#8f9678'; g.fillRect(0, 0, w, h);
-  const cols = ['#5d6a4c', '#a9b088', '#47543c', '#c4bb92', '#6e7c58', '#7d6a4e'];
-  for (let i = 0; i < 90; i++) {
+  // base oliva média-escura (referência do Daniel): a versão clara
+  // anterior lia como tubo pálido/lagarta na tela, mesmo com camuflagem
+  g.fillStyle = '#5f6a4e'; g.fillRect(0, 0, w, h);
+  const cols = ['#3f4c34', '#7d8763', '#2f3a28', '#97895f', '#4d5c3e', '#66543a'];
+  for (let i = 0; i < 64; i++) {
     g.fillStyle = cols[i % cols.length];
     g.beginPath();
-    g.ellipse(Math.random() * w, Math.random() * h, 14 + Math.random() * 34, 8 + Math.random() * 18, Math.random() * 3, 0, 7);
+    g.ellipse(Math.random() * w, Math.random() * h, 22 + Math.random() * 44, 12 + Math.random() * 24, Math.random() * 3, 0, 7);
     g.fill();
   }
   // trama do tecido (fios claros/escuros alternados)
   for (let y = 0; y < h; y += 3) { g.fillStyle = y % 6 ? 'rgba(255,250,230,.07)' : 'rgba(30,34,22,.09)'; g.fillRect(0, y, w, 1); }
   for (let x = 0; x < w; x += 3) { g.fillStyle = x % 6 ? 'rgba(255,250,230,.05)' : 'rgba(30,34,22,.07)'; g.fillRect(x, 0, 1, h); }
   noiseOver(g, w, h, 1400, .1); grainOver(g, w, h, 6000, .1);
-}, 2, 2);
+}, 1, 1); // mancha grande: padrão pequeno repetido virava pele de lagarta
 const texGlove = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#7c846c'; g.fillRect(0, 0, w, h);
-  const cols = ['#66715a', '#939c80', '#59644e', '#a8b092'];
+  g.fillStyle = '#43463c'; // luva escura: contrasta com a manga e a mão aparece g.fillRect(0, 0, w, h);
+  const cols = ['#34382f', '#565b4c', '#2c2f28', '#666b58'];
   for (let i = 0; i < 46; i++) {
     g.fillStyle = cols[i % cols.length];
     g.beginPath();
@@ -2152,29 +2157,29 @@ const gunPolymer = stdMat({ map: texPolymer, color: 0x6e7278, roughness: .78, me
    textura da manga/luva garante tecido legível contra o sol e no
    filtro cinema, sem depender da luz da cena (vale no Leve também,
    porque emissivo não é pós-processamento). */
-const camoMat = stdMat({ map: texSleeve, color: 0xdfe4cc, roughness: .96,
-  emissive: 0x9a8a66, emissiveMap: texSleeve, emissiveIntensity: .42 }, .16, .55);
-const camoFoldMat = stdMat({ map: texSleeve, color: 0xb9bfa4, roughness: .97,
-  emissive: 0x77694c, emissiveMap: texSleeve, emissiveIntensity: .34 }, .16, .45);
-const gloveMat = stdMat({ map: texGlove, color: 0xd8dcc8, roughness: .94,
-  emissive: 0x8a8464, emissiveMap: texGlove, emissiveIntensity: .4 }, .14, .5);
-const glovePadMat = stdMat({ map: texGlove, color: 0xa9ae9c, roughness: .9, metalness: .04,
-  emissive: 0x55523e, emissiveMap: texGlove, emissiveIntensity: .36 }, .14, .45);
-const skinMat = stdMat({ color: 0xc99a76, roughness: .8,
-  emissive: 0x6b4630, emissiveIntensity: .42 }, 0, .4);
+const camoMat = stdMat({ map: texSleeve, color: 0xc9cdb4, roughness: .96,
+  emissive: 0x4a4632, emissiveMap: texSleeve, emissiveIntensity: .22 }, .16, .55);
+const camoFoldMat = stdMat({ map: texSleeve, color: 0xa8ad94, roughness: .97,
+  emissive: 0x3a3828, emissiveMap: texSleeve, emissiveIntensity: .2 }, .16, .45);
+const gloveMat = stdMat({ map: texGlove, color: 0xb9bdaa, roughness: .94,
+  emissive: 0x33352a, emissiveMap: texGlove, emissiveIntensity: .22 }, .14, .5);
+const glovePadMat = stdMat({ map: texGlove, color: 0x7e8272, roughness: .9, metalness: .04,
+  emissive: 0x22241c, emissiveMap: texGlove, emissiveIntensity: .2 }, .14, .45);
+const skinMat = stdMat({ color: 0xb98a64, roughness: .8,
+  emissive: 0x4a2e1e, emissiveIntensity: .22 }, 0, .4);
 /* Cor da manga/luva acompanha o soldado escolhido (barato: só troca a
    cor multiplicada das texturas procedurais já carregadas). */
 /* Tints claros de propósito: multiplicam textura já média-clara.
    Soldado escuro (specops/motoqueiro) continua escuro RELATIVO aos
    outros, mas nunca perto de preto — era isso que bugava o braço. */
 const ARM_SKIN_TINT = {
-  camo:       { sleeve: 0xdfe4cc, glove: 0xd8dcc8, emissive: 0x9a8a66 },
-  swat:       { sleeve: 0xa7b8c6, glove: 0xb4bcc2, emissive: 0x5f7080 },
-  desert:     { sleeve: 0xf2d9a8, glove: 0xe4cda2, emissive: 0xa8895a },
-  specops:    { sleeve: 0x9aa1a8, glove: 0xa8adb2, emissive: 0x565c62 },
-  morador:    { sleeve: 0xeebd8d, glove: 0xd8dcc8, emissive: 0xa87c50 },
-  motoqueiro: { sleeve: 0xb59c8a, glove: 0x9c9c9c, emissive: 0x6e5a4c },
-  policial:   { sleeve: 0xa9c4e2, glove: 0xb4bcc2, emissive: 0x5d7694 },
+  camo:       { sleeve: 0xc9cdb4, glove: 0xb9bdaa, emissive: 0x4a4632 },
+  swat:       { sleeve: 0x8fa3b5, glove: 0x9aa4ac, emissive: 0x2e3c46 },
+  desert:     { sleeve: 0xd9bd8a, glove: 0xc4ab7e, emissive: 0x5c4a2e },
+  specops:    { sleeve: 0x7d848c, glove: 0x8b9096, emissive: 0x2a2e33 },
+  morador:    { sleeve: 0xd3a878, glove: 0xb9bdaa, emissive: 0x5c4028 },
+  motoqueiro: { sleeve: 0x9c7f6c, glove: 0x7e7e7e, emissive: 0x3c2e24 },
+  policial:   { sleeve: 0x8fb0d4, glove: 0x9aa4ac, emissive: 0x2e4258 },
 };
 function applyArmSkin(skinKind) {
   const t = ARM_SKIN_TINT[skinKind] || ARM_SKIN_TINT.camo;
@@ -2240,7 +2245,7 @@ function limbSeg(parent, a, b, rA, rB, mat, flat = .78) {
     for (let i = 0; i <= N; i++) {
       const t = i / N;
       // perfil: fino nas pontas, bojo muscular assimétrico no meio
-      const bulge = 1 + .22 * Math.sin(Math.PI * Math.pow(t, .82));
+      const bulge = 1 + .1 * Math.sin(Math.PI * Math.pow(t, .82)); // bojo discreto: .22 segmentava o braço
       const r = (rA + (rB - rA) * t) * bulge;
       pts.push(new THREE.Vector2(Math.max(r, .001), (t - .5) * len));
     }
@@ -2258,7 +2263,7 @@ function limbSeg(parent, a, b, rA, rB, mat, flat = .78) {
   const lump = new THREE.Mesh(sharedGeo('lump' + rMid.toFixed(3),
     () => new THREE.SphereGeometry(rMid, 16, 12)), mat);
   lump.position.set(rMid * .34, -len * .08, rMid * .18);
-  lump.scale.set(.92, Math.max(len / (rMid * 2.1), 1.1), .8);
+  lump.scale.set(.8, Math.max(len / (rMid * 2.6), 1), .68);
   grp.add(lump);
   for (const [pt, r] of [[a, rA], [b, rB]]) {
     const j = new THREE.Mesh(sharedGeo('j' + r.toFixed(3), () => new THREE.SphereGeometry(r, 18, 13)), mat);
@@ -2293,7 +2298,7 @@ function buildFinger(parent, x, y, z, len, curl, side) {
     if (i > 0) seg.position.y = -segLens[i - 1];
     seg.rotation.x = curl * (i === 0 ? .5 : .85);
     joint.add(seg);
-    const r = .0122 - i * .0018;
+    const r = .0152 - i * .0022; // dedo de luva tática, não palito
     const key = `f${r.toFixed(4)},${segLens[i].toFixed(3)}`;
     const mesh = new THREE.Mesh(
       sharedGeo(key, () => new THREE.CapsuleGeometry(r, Math.max(segLens[i] - r * 1.2, .008), 4, 12)),
@@ -2324,29 +2329,29 @@ function buildArm(side, gripKind) {
   arm.name = 'hand';
   const grip = gripKind === 'grip';
   // ---- mão: palma + costas + nós ----
-  const palm = new THREE.Mesh(sharedGeo('palm', () => new THREE.SphereGeometry(.046, 20, 15)), gloveMat);
-  palm.scale.set(.78, 1.06, 1.3);
-  palm.position.set(grip ? side * .034 : -side * .012, grip ? -.008 : -.02, grip ? .018 : .004); // palma FORA da face do punho: luva direita visível
+  const palm = new THREE.Mesh(sharedGeo('palm', () => new THREE.SphereGeometry(.05, 20, 15)), gloveMat);
+  palm.scale.set(.8, 1.1, 1.32);
+  palm.position.set(grip ? side * .042 : side * .014, grip ? -.012 : -.026, grip ? .016 : .002); // palma FORA da face do punho: luva direita visível
   palm.rotation.x = grip ? .34 : .1;
   palm.rotation.z = side * -.12;
   arm.add(palm);
   const back = new THREE.Mesh(sharedGeo('handback', () => new THREE.SphereGeometry(.042, 18, 13)), gloveMat);
   back.scale.set(.82, .62, 1.22);
-  back.position.set(grip ? side * .044 : -side * .02, grip ? .026 : .012, grip ? .006 : -.002);
+  back.position.set(grip ? side * .052 : side * .02, grip ? .024 : .006, grip ? .004 : -.004);
   back.rotation.x = grip ? .3 : .06;
   arm.add(back);
-  const backPad = gbox(arm, grip ? side * .066 : -side * .042, grip ? .018 : .004, .004,
+  const backPad = gbox(arm, grip ? side * .076 : side * .048, grip ? .016 : -.002, .002,
     .014, .05, .068, glovePadMat);
   backPad.rotation.x = grip ? .3 : .06;
   // ---- dedos abraçando a pegada (sem atravessar a arma) ----
   if (grip) {
     // indicador estendido até o gatilho (frente/alto do punho)
-    const idx = buildFinger(arm, side * .024, .042, -.026, .078, .3, side);
+    const idx = buildFinger(arm, side * .032, .04, -.03, .082, .3, side);
     idx.rotation.x = -.72; idx.rotation.z = side * .18;
     // médio/anelar/mínimo descem pela frente do punho e fecham atrás
     const lens = [.088, .084, .068];
     for (let i = 0; i < 3; i++) {
-      const f = buildFinger(arm, side * .026, .012 - i * .026, -.038, lens[i], .72, side);
+      const f = buildFinger(arm, side * .036, .01 - i * .028, -.042, lens[i], .78, side);
       f.rotation.z = side * .52; // pontas cruzam a frente do punho p/ o lado visível
       f.rotation.y = side * -.14;
     }
@@ -2358,7 +2363,7 @@ function buildArm(side, gripKind) {
     // passam por baixo e as pontas sobem do lado direito
     const lens = [.09, .094, .09, .074];
     for (let i = 0; i < 4; i++) {
-      const f = buildFinger(arm, -.036, .03 - i * .025, -.006 + (i % 2) * .004, lens[i], .86, side);
+      const f = buildFinger(arm, -.03, .028 - i * .026, -.004 + (i % 2) * .004, lens[i], .92, side);
       f.rotation.z = -1.32;
       f.rotation.y = .1;
     }
@@ -2383,40 +2388,46 @@ function buildArm(side, gripKind) {
     fineDetail(face);
   }
   // ---- antebraço + braço: curva orgânica afunilada até sair da tela ----
-  const elbowPt = [side * .128, -.212, .292];
+  const xo = side < 0 ? 1.5 : 1.08; // esquerdo abre p/ diagonal na tela
+  const elbowPt = [side * .155 * xo, -.215, .235];
   const path = [
-    [[side * .046, -.1, .122], .04],     // punho da manga (justo)
-    [[side * .064, -.144, .174], .056],   // bojo do antebraço
-    [[side * .094, -.174, .234], .05],    // afina antes do cotovelo
-    [elbowPt, .052],                       // cotovelo
-    [[side * .17, -.27, .394], .068],     // bíceps/manga larga
-    [[side * .214, -.332, .5], .074],     // sai da tela embaixo
+    [[side * .048, -.098, .118], .04],    // punho da manga (justo)
+    [[side * .082 * xo, -.142, .162], .062], // bojo do antebraço
+    [[side * .118 * xo, -.178, .2], .048],   // afina antes do cotovelo
+    [elbowPt, .052],                       // cotovelo p/ fora
+    [[side * .21 * xo, -.285, .3], .078],  // bíceps/manga larga
+    [[side * .27 * xo, -.375, .375], .09], // sai da tela no canto, grosso
   ];
   for (let i = 0; i < path.length - 1; i++)
     limbSeg(arm, path[i][0], path[i + 1][0], path[i][1], path[i + 1][1], camoMat, .78);
   // manga solta com volume: sino de tecido sobre o início do antebraço
-  limbSeg(arm, [side * .05, -.112, .138], [side * .068, -.152, .186], .052, .046, camoFoldMat, .82);
+  limbSeg(arm, [side * .052, -.11, .134], [side * .088 * xo, -.15, .176], .055, .05, camoFoldMat, .82);
   // dobras de tecido no punho da manga, meio do antebraço e cotovelo
-  sleeveFold(arm, [side * .052, -.116, .14], path[2][0], .047);
-  sleeveFold(arm, [side * .076, -.166, .202], path[3][0], .055);
-  sleeveFold(arm, [side * .112, -.194, .264], elbowPt, .057);
+  sleeveFold(arm, [side * .056, -.118, .142], path[2][0], .05);
   // cotoveleira: placa achatada atrás do cotovelo + duas tiras
   const pad = new THREE.Mesh(sharedGeo('elbowpad', () => new THREE.SphereGeometry(.06, 18, 13)), glovePadMat);
-  pad.position.set(side * .136, -.226, .306);
-  pad.scale.set(.92, .78, 1.02);
+  pad.position.set(side * .165 * xo, -.228, .248);
+  pad.scale.set(.85, .68, .95);
   pad.rotation.x = .5; pad.rotation.z = side * -.3;
   arm.add(pad);
-  for (const t of [[side * .108, -.186, .25], [side * .152, -.248, .344]]) {
+  for (const t of [[side * .13 * xo, -.19, .212]]) {
     const strap = new THREE.Mesh(sharedGeo('elbowstrap', () => new THREE.TorusGeometry(.058, .008, 8, 20)), glovePadMat);
     strap.position.set(t[0], t[1], t[2]);
     strap.rotation.x = .62; strap.rotation.z = side * -.34;
     strap.scale.set(1, .92, 1);
     arm.add(strap); fineDetail(strap);
   }
+  // placa de antebraço escura sobre a manga: quebra o tubo e lê como
+  // equipamento tático, não como cilindro camuflado
+  const guard = new THREE.Mesh(sharedGeo('forearmguard', () => new THREE.SphereGeometry(.055, 16, 12)), glovePadMat);
+  guard.position.set(side * .1 * xo, -.128, .185);
+  guard.scale.set(.95, .55, 1.9);
+  guard.rotation.x = .62; guard.rotation.z = side * -.42;
+  arm.add(guard);
   // bolso de manga com velcro no braço (detalhe fino, some no Leve)
-  const patch = fineDetail(gbox(arm, side * .2, -.286, .402, .014, .07, .09, camoFoldMat));
+  const patch = fineDetail(gbox(arm, side * .225 * xo, -.3, .312, .014, .07, .09, camoFoldMat));
   patch.rotation.x = .55; patch.rotation.z = side * -.36;
-  const patchTag = fineDetail(gbox(arm, side * .208, -.268, .386, .008, .026, .05, glovePadMat));
+  const patchTag = fineDetail(gbox(arm, side * .233 * xo, -.282, .296, .008, .026, .05, glovePadMat));
   patchTag.rotation.x = .55; patchTag.rotation.z = side * -.36;
   return arm;
 }
@@ -2493,8 +2504,8 @@ function buildViewGun(kind) {
     const grip = gbox(g, 0, -.105, .1, .04, .145, .058, gunPolymer, .3);
     const beavertail = gbox(g, 0, -.045, .135, .04, .035, .05, gunPolymer); beavertail.rotation.x = .5;
     gbox(g, 0, -.172, .122, .044, .014, .062, gunDark, .3);
-    gbox(g, 0, -.015, .3, .05, .09, .26, gunDark);                      // coronha
-    gbox(g, 0, -.075, .38, .052, .13, .05, gunDark);                    // soleira
+    gbox(g, 0, -.01, .29, .044, .068, .2, gunDark);                      // coronha fina (não esconde a luva)
+    gbox(g, 0, -.055, .38, .048, .1, .04, gunDark);                    // soleira
     mag = new THREE.Group(); mag.position.set(0, -.05, -.06); g.add(mag);
     gbox(mag, 0, -.07, 0, .04, .15, .065, gunMetal, .12);
     gbox(mag, 0, -.155, .018, .04, .05, .06, gunDark, .3);
@@ -2627,9 +2638,9 @@ function buildViewGun(kind) {
       // coronha telescópica com tubo, trava e soleira
       const tube = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, .16, 10), steel);
       tube.rotation.x = Math.PI / 2; tube.position.set(0, .01, .24); detail.add(tube);
-      gbox(detail, 0, -.02, .33, .05, .1, .17, polymer);
+      gbox(detail, 0, -.015, .325, .046, .075, .14, polymer);
       gbox(detail, 0, -.085, .3, .04, .03, .09, polymer);
-      gbox(detail, 0, -.03, .425, .055, .15, .025, polymer);
+      gbox(detail, 0, -.025, .4, .05, .11, .025, polymer);
       for (let i = 0; i < 4; i++) gbox(detail, .027, -.01 - i * .024, .3, .004, .012, .1, steel);
       // guarda-mato + gatilho + empunhadura com frisos
       gbox(detail, 0, -.075, .02, .014, .012, .11, steel);
@@ -2683,15 +2694,17 @@ function buildViewGun(kind) {
   // gatilho), esquerdo no guarda-mão/grip; manga camuflada, cotoveleira,
   // relógio e luva tática com dedos segmentados (buildArm)
   const handR = buildArm(1, 'grip');
-  handR.position.set(.012, kind === 'faca' ? -.075 : -.115,
-    kind === 'deagle' ? .035 : kind === 'faca' ? .06 : .105);
+  handR.position.set(.034, kind === 'faca' ? -.075 : -.148,
+    kind === 'deagle' ? .035 : kind === 'faca' ? .06 : .108);
+  handR.scale.setScalar(1.18);
   handR.rotation.z = -.08;
   g.add(handR);
   let handL = null;
   if (kind !== 'deagle' && kind !== 'faca') {
     handL = buildArm(-1, 'handguard');
     // mão esquerda envolve o grip vertical sob o guarda-mão
-    handL.position.set(-.008, -.095, kind === 'awp' ? -.3 : -.345);
+    handL.position.set(.018, -.122, kind === 'awp' ? -.3 : -.345);
+    handL.scale.setScalar(1.18);
     handL.rotation.x = .06;
     g.add(handL);
   }
@@ -2720,7 +2733,7 @@ const gunRig = new THREE.Group();
    (aspecto ~0,46), então a arma recua, encolhe e vem p/ o centro-direita
    p/ caber inteira no canto inferior direito sem cortar na borda.
    Em paisagem/PC (aspecto >= 1,5) vale o layout original. */
-const gunLayout = { x: .18, y: -.15, z: -.8, scale: .8, adsY: -.084, portrait: 0 };
+const gunLayout = { x: .2, y: -.165, z: -.72, scale: .84, adsY: -.088, portrait: 0 };
 let adsBlend = 0;
 function updateGunLayout() {
   const aspect = innerWidth / Math.max(innerHeight, 1);
@@ -2729,10 +2742,10 @@ function updateGunLayout() {
   gunLayout.portrait = 1 - t;
   // FOV estreito (70°) encolhe/recua a arma; FOV largo (100°) aproxima
   const fovK = clamp(Math.tan(baseFov() * Math.PI / 360) / Math.tan(41 * Math.PI / 180), .8, 1.12);
-  gunLayout.x = lerp(.09, .18, t);
-  gunLayout.y = lerp(-.19, -.15, t) + (1 - fovK) * .18;
-  gunLayout.z = lerp(-.82, -.8, t) - (1 - fovK) * .25; // recua p/ braço não virar manga gigante
-  gunLayout.scale = lerp(.58, .8, t) * fovK;
+  gunLayout.x = lerp(.06, .2, t);
+  gunLayout.y = lerp(-.145, -.165, t) + (1 - fovK) * .18;
+  gunLayout.z = lerp(-.84, -.72, t) - (1 - fovK) * .25; // perto como FPS moderno, sem manga gigante
+  gunLayout.scale = lerp(.55, .84, t) * fovK;
   gunLayout.adsY = -.105 * gunLayout.scale; // eixo óptico (sightY) exatamente no centro
   gunRig.scale.setScalar(gunLayout.scale);
 }
@@ -2743,12 +2756,12 @@ function viewFraming(aspect, fovDeg) {
   const t0 = clamp((aspect - .6) / .9, 0, 1);
   const t = t0 * t0 * (3 - 2 * t0);
   const fovK = clamp(Math.tan(fovDeg * Math.PI / 360) / Math.tan(41 * Math.PI / 180), .8, 1.12);
-  const lx = lerp(.09, .18, t), ly = lerp(-.19, -.15, t) + (1 - fovK) * .18;
-  const lz = lerp(-.82, -.8, t) - (1 - fovK) * .25, sc = lerp(.58, .8, t) * fovK;
+  const lx = lerp(.06, .2, t), ly = lerp(-.145, -.165, t) + (1 - fovK) * .18;
+  const lz = lerp(-.8, -.72, t) - (1 - fovK) * .25, sc = lerp(.6, .84, t) * fovK;
   const tanV = Math.tan(fovDeg * Math.PI / 360);
   let worst = 0;
   for (const [px, py, pz] of [[0, .15, -.08], [0, .02, -.78], [.03, -.1, .44],
-                              [.135, -.327, .397], [-.136, -.307, -.053]]) {
+                              [.07, -.17, .12], [-.02, -.15, -.35]]) {
     const cz = Math.abs(lz + pz * sc);
     worst = Math.max(worst,
       Math.abs(lx + px * sc) / (tanV * aspect * cz),
@@ -2759,10 +2772,10 @@ function viewFraming(aspect, fovDeg) {
 updateGunLayout();
 addEventListener('resize', updateGunLayout);
 gunRig.position.set(gunLayout.x, gunLayout.y, gunLayout.z);
-const gunFill = new THREE.PointLight(0xffd9b0, 7.6, 4); // arma/braços legíveis contra qualquer fundo
+const gunFill = new THREE.PointLight(0xffd9b0, 2.6, 3); // sem estourar a manga p/ branco // arma/braços legíveis contra qualquer fundo
 gunFill.position.set(.32, .34, .28);
 camera.add(gunFill);
-const gunFillCool = new THREE.PointLight(0xbdd4ff, 3.4, 4); // preenchimento frio do outro lado: modela manga/luva
+const gunFillCool = new THREE.PointLight(0xbdd4ff, 1.1, 3); // preenchimento frio do outro lado: modela manga/luva
 gunFillCool.position.set(-.42, .12, .22);
 camera.add(gunFillCool);
 camera.add(gunRig);
@@ -4620,7 +4633,7 @@ function updatePlayer(dt, now) {
     vg.portraitOffset.y * gunLayout.portrait * (1 - adsBlend) + drawY, 0);
   const recoilSide = (player.shotCount % 2 ? 1 : -1) * player.recoil * .35;
   gunRig.rotation.x = player.recoil * 2.1 + drawRx + adsBlend * .035;
-  gunRig.rotation.y = .1 * (1 - adsBlend) + player.swayX * 1.4; // ângulo de FPS: mostra o lado direito da arma e a luva
+  gunRig.rotation.y = .17 * (1 - adsBlend) + player.swayX * 1.4; // ângulo de FPS: mostra o lado direito da arma e a luva
   gunRig.rotation.z = (keys.moving ? Math.sin(player.bobPhase) * .016 * bobAmp : 0)
     + recoilSide + drawRz + adsBlend * .055; // inclinação leve ao mirar
   // recarga completa em fases: pente sai, mão busca, pente entra, ferrolho
