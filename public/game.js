@@ -14,6 +14,147 @@ function saveSettings() {
   try { localStorage.setItem('sp-settings', JSON.stringify(SETTINGS)); } catch (e) {}
 }
 
+/* ================= Tela de carregamento =================
+ * Boot: barra ligada ao download real (motor 3D no HTML, modelos GLB
+ * aqui). Partida: conectar -> entrar na sala -> mapa pronto -> primeiro
+ * snapshot. Nunca tela preta sem explicação: queda de conexão e tempo
+ * limite mostram aviso + tentar de novo / voltar ao lobby. */
+const LOAD_TIPS = [
+  'mire na cabeça para causar dano dobrado.',
+  'a granada de fumaça bloqueia a visão dos bots.',
+  'a flash cega quem estiver olhando — vire de costas para escapar.',
+  'agachar (Ctrl/C) deixa sua mira mais precisa.',
+  'no modo zumbi, compre na loja entre as ondas.',
+  'moedas Strike se ganham jogando e compram personagens, skins e armas na Loja do lobby.',
+  'a faca (tecla 3) derruba de perto e não gasta munição.',
+  'copie o convite da sala para chamar os amigos direto para a sua partida.',
+];
+const LoadScreen = {
+  mode: 'boot', pct: (window.__spLoadState && window.__spLoadState.pct) || 4,
+  shownAt: performance.now(), tipIdx: 0, tipTimer: null, matchTimer: null,
+  hideTimer: null, welcomed: false,
+  el(id) { return document.getElementById(id); },
+  stage(pct, label) {
+    if (pct > this.pct) this.pct = Math.min(100, pct);
+    const fill = this.el('loadBarFill'), pc = this.el('loadPct'), lb = this.el('loadStage');
+    if (fill) fill.style.width = this.pct + '%';
+    if (pc) pc.textContent = Math.round(this.pct) + '%';
+    if (lb && label) lb.textContent = label;
+    if (window.__spLoadState) { window.__spLoadState.pct = this.pct; if (label) window.__spLoadState.stage = label; }
+  },
+  warn(text) {
+    const w = this.el('loadWarn');
+    if (w) { w.textContent = text || ''; w.classList.toggle('hidden', !text); }
+    const r = this.el('loadRetry'), b = this.el('loadBack');
+    if (r) r.classList.toggle('hidden', !text);
+    if (b) b.classList.toggle('hidden', !(text && this.mode === 'match'));
+  },
+  rotateTip() {
+    const t = this.el('loadTipText');
+    if (t) t.textContent = LOAD_TIPS[this.tipIdx++ % LOAD_TIPS.length];
+  },
+  startTips() {
+    this.rotateTip();
+    clearInterval(this.tipTimer);
+    this.tipTimer = setInterval(() => this.rotateTip(), 3600);
+  },
+  show() {
+    const scr = this.el('loadScreen');
+    if (scr) scr.classList.remove('hidden');
+    this.shownAt = performance.now();
+    this.startTips();
+  },
+  hide() {
+    clearInterval(this.tipTimer); clearTimeout(this.matchTimer); clearTimeout(this.hideTimer);
+    const scr = this.el('loadScreen');
+    if (scr) scr.classList.add('hidden');
+    if (window.__spLoadState) window.__spLoadState.ready = true;
+    const wasMatch = this.mode === 'match';
+    this.mode = null; this.welcomed = false;
+    if (wasMatch && typeof player !== 'undefined' && player.joined && !isTouch) {
+      const c = document.getElementById('game');
+      if (c && c.requestPointerLock) (c.requestPointerLock() || Promise.resolve()).catch(() => {});
+    }
+  },
+  bootModels(done, total) {
+    if (this.mode !== 'boot') return;
+    this.stage(46 + 46 * (total ? done / total : 1),
+      'Carregando modelos... (' + done + '/' + total + ')');
+  },
+  bootReady() {
+    if (this.mode !== 'boot') return;
+    this.stage(100, 'Pronto!');
+    const wait = Math.max(0, 750 - (performance.now() - this.shownAt));
+    clearTimeout(this.hideTimer);
+    this.hideTimer = setTimeout(() => { if (this.mode === 'boot') this.hide(); }, wait + 180);
+  },
+  showMatch() {
+    this.mode = 'match'; this.welcomed = false; this.pct = 0;
+    const zombie = player.mode === 'zombie';
+    const mapName = player.map === 'favela' ? 'FAVELA' : 'PRAÇA';
+    const title = this.el('loadTitle'), sub = this.el('loadSub'), obj = this.el('loadObj');
+    if (title) title.innerHTML = mapName;
+    if (sub) sub.textContent = zombie ? 'Zumbi cooperativo' : 'Mata-mata em equipe';
+    if (obj) obj.textContent = zombie
+      ? 'Objetivo: sobreviver às 10 ondas com a sua equipe.'
+      : 'Objetivo: vencer no placar de abates — ' + (player.map === 'favela' ? 'controle a Viela.' : 'controle o Setor B.');
+    this.warn('');
+    this.show();
+    this.stage(14, 'Conectando ao servidor...');
+    clearTimeout(this.matchTimer);
+    this.matchTimer = setTimeout(() => {
+      if (this.mode === 'match' && !this.welcomed)
+        this.warn('A entrada está demorando. O servidor pode estar acordando — tenta de novo ou volta ao lobby.');
+    }, 15000);
+  },
+  matchStage(pct, label) { if (this.mode === 'match') this.stage(pct, label); },
+  matchConnLost() {
+    if (this.mode !== 'match' || this.welcomed) return;
+    this.warn('Conexão caiu durante o carregamento — reconectando sozinho, ou toca em tentar de novo.');
+    this.stage(this.pct, 'Reconectando...');
+  },
+  matchWelcome(map, mode) {
+    if (this.mode !== 'match') return;
+    this.welcomed = true;
+    clearTimeout(this.matchTimer);
+    const title = this.el('loadTitle'), sub = this.el('loadSub');
+    if (title) title.innerHTML = map === 'favela' ? 'FAVELA' : 'PRAÇA';
+    if (sub) sub.textContent = mode === 'zombie' ? 'Zumbi cooperativo' : 'Mata-mata em equipe';
+    this.warn('');
+    this.stage(88, 'Preparando o mapa...');
+    // se o snapshot atrasar, entra mesmo assim (nunca trava na tela)
+    clearTimeout(this.hideTimer);
+    this.hideTimer = setTimeout(() => { if (this.mode === 'match') { this.stage(100, 'Pronto!'); this.hide(); } }, 2600);
+  },
+  matchFirstSnap() {
+    if (this.mode !== 'match' || !this.welcomed) return;
+    this.stage(100, 'Pronto!');
+    clearTimeout(this.hideTimer);
+    this.hideTimer = setTimeout(() => { if (this.mode === 'match') this.hide(); }, 260);
+  },
+};
+LoadScreen.startTips();
+/* modelos demorando demais nao prendem o jogador na tela inicial:
+   o jogo abre e os modelos terminam em segundo plano (fallback ok) */
+setTimeout(() => LoadScreen.bootReady(), 9000);
+document.getElementById('loadRetry').addEventListener('click', () => {
+  if (LoadScreen.mode === 'boot') { location.reload(); return; }
+  LoadScreen.warn('');
+  LoadScreen.stage(Math.max(LoadScreen.pct, 14), 'Conectando ao servidor...');
+  clearTimeout(LoadScreen.matchTimer);
+  LoadScreen.matchTimer = setTimeout(() => {
+    if (LoadScreen.mode === 'match' && !LoadScreen.welcomed)
+      LoadScreen.warn('Ainda não entrou. Confere a internet e tenta de novo, ou volta ao lobby.');
+  }, 15000);
+  if (wsOpen) sendJoin();
+  else { clearTimeout(reconnectTimer); connect(); }
+});
+document.getElementById('loadBack').addEventListener('click', () => {
+  wantJoin = false;
+  LoadScreen.hide();
+  enterLobby();
+});
+
 /* ================= Renderer / cena ================= */
 const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({
@@ -247,8 +388,8 @@ const GRADE = {
   // Praça: pôr do sol dourado. Favela: fim de tarde mais quente e saturado.
   praca:  { fog: 0xe09a68, fogNear: 58, fogFar: 250, exposure: 1.38, postExposure: 1.24,
             contrast: .10, saturation: 1.13, warm: .50, sun: 0xffa860, sunInt: 3.4, hemiInt: .85 },
-  // névoa mais longe na Favela: o morro do fundo precisa aparecer com
-  // casinhas e cor, não virar silhueta chapada atrás da viela
+  // névoa mais longe na Favela: as casinhas baixas do fundo precisam
+  // aparecer com cor atrás do muro, sem virar silhueta chapada
   favela: { fog: 0xd98d5f, fogNear: 58, fogFar: 245, exposure: 1.32, postExposure: 1.17,
             contrast: .12, saturation: 1.19, warm: .65, sun: 0xff9a52, sunInt: 3.2, hemiInt: .95 },
 };
@@ -432,7 +573,13 @@ function crackOver(g, w, h, n, alpha = .5) {
    do sol passa a "ler" tijolo, concreto, madeira e corrugado. */
 function stdMat(opts, bumpScale = 0, env = .32) {
   const m = new THREE.MeshStandardMaterial(opts);
-  if (bumpScale && opts.map) { m.bumpMap = opts.map; m.bumpScale = bumpScale; }
+  if (bumpScale && opts.map) {
+    m.bumpMap = opts.map; m.bumpScale = bumpScale;
+    /* rugosidade variando com a propria textura: mancha/poeira fica
+       fosca, parte limpa reflete um pouco — material com vida, sem
+       baixar textura nova nem custar por frame */
+    m.roughnessMap = opts.map;
+  }
   m.envMapIntensity = env;
   return m;
 }
@@ -1145,7 +1292,7 @@ tree(-11.5, 30); tree(11.5, -30); tree(-40, 0); tree(40, 0); tree(-11.5, -44); t
 for (let i = 0; i < 26; i++) {
   const a = (i / 26) * Math.PI * 2;
   const r = 105 + Math.random() * 45;
-  const h = 16 + Math.random() * 34;
+  const h = 12 + Math.random() * 22; // baixo: silhueta de cidade sem massa escura dominando
   // skyline da Praça em material BÁSICO (sem luz): backdrop distante não
   // pode depender de sol/emissivo — a face contra o sol virava bloco
   // preto mesmo com emissivo. Cor quente fixa + névoa = silhueta de
@@ -1153,7 +1300,7 @@ for (let i = 0; i < 26; i++) {
   // Entra no grupo da Praça (antes ia p/ a cena e aparecia na Favela).
   const m = new THREE.Mesh(new THREE.BoxGeometry(13, h, 13),
     new THREE.MeshBasicMaterial({
-      color: [0x9a7250, 0x8a6547, 0xa37a55, 0x7d5c40][i % 4], fog: true,
+      color: [0xbb9268, 0xac8460, 0xc29a70, 0xa37c58][i % 4], fog: true,
     }));
   m.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r);
   mapAdd(m);
@@ -1497,90 +1644,66 @@ addGroundDetail(mapGroups.praca, 987654, 9);
 
   /* --- Capricho visual da Favela --- */
   {
-    // morro ao fundo com centenas de casinhas coloridas (instanciado):
-    // a favela continua além dos muros, como numa foto de verdade.
-    //
-    // CORREÇÃO DEFINITIVA da silhueta preta (2ª vez): a correção anterior
-    // (albedo claro + emissivo quente em MeshStandardMaterial) NÃO
-    // apareceu na tela ao vivo — o cone continuou cúpula preta gigante.
-    // Backdrop distante contra o sol não pode depender de luz, emissivo
-    // nem de textura multiplicada: qualquer elo dessa cadeia que zere
-    // (face sem sol, contraste do cinema, bump/flatShading) devolve
-    // preto. Agora o morro é MeshBasicMaterial com GRADIENTE DE COR por
-    // vértice (terra escura na base -> dourado no topo): a cor final é
-    // a cor escrita aqui, sem luz no caminho, idêntica no filtro cinema
-    // HDR e no modo Leve/direto (só ACES+névoa por cima, como o céu).
-    // O cone também ficou mais BAIXO e mais LONGE (topo y=26, centro a
-    // 132): anel de morro atrás dos muros, não cúpula no meio da tela.
-    const HILL = { dist: 132, radius: 105, height: 44, baseY: 4, sx: 1.3, sz: .58 };
-    // topo = baseY + height/2 = 26; base = baseY - height/2 = -18
-    const hillMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true });
-    const hillGeo = new THREE.ConeGeometry(HILL.radius, HILL.height, 48, 6);
-    {
-      // gradiente quente por altura + variação por ângulo p/ quebrar a
-      // superfície lisa (manchas de terra/vegetação sem textura nem luz)
-      const pos = hillGeo.attributes.position;
-      const colors = new Float32Array(pos.count * 3);
-      const cBase = new THREE.Color(0x6b4a33); // terra na sombra, nunca preto
-      const cMid = new THREE.Color(0x96683f);  // encosta de fim de tarde
-      const cTop = new THREE.Color(0xbf8752);  // topo dourado
-      const tmp = new THREE.Color();
-      for (let vi = 0; vi < pos.count; vi++) {
-        const y = pos.getY(vi); // -22 (base) .. +22 (topo)
-        const t = clamp((y + HILL.height / 2) / HILL.height, 0, 1);
-        if (t < .55) tmp.copy(cBase).lerp(cMid, t / .55);
-        else tmp.copy(cMid).lerp(cTop, (t - .55) / .45);
-        const ang = Math.atan2(pos.getZ(vi), pos.getX(vi));
-        const patch = .9 + .1 * Math.sin(ang * 7 + t * 9) + .06 * Math.sin(ang * 17 - t * 5);
-        colors[vi * 3] = tmp.r * patch;
-        colors[vi * 3 + 1] = tmp.g * patch;
-        colors[vi * 3 + 2] = tmp.b * patch;
-      }
-      hillGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    // FUNDO DA FAVELA SEM MORRO (3ª correção, troca de estratégia):
+    // o cone gigante foi REMOVIDO de vez, junto com as 420 casinhas
+    // instanciadas sobre ele. Ao vivo, mesmo em material básico com
+    // gradiente, aquilo lia como massa preta com manchas — insistir
+    // no cone não resolve. Sem o objeto, a massa preta não tem como
+    // se formar: atrás do muro fica só céu de pôr do sol, uma
+    // elevação BAIXA e larga de terra clara e uma linha distante de
+    // casinhas baixas coloridas, tudo em material básico com cor
+    // clara fixa (sem luz, sem textura multiplicada, sem instância
+    // cobrindo o céu). Nada gigante no centro-fundo.
+    const BACKDROP = { ridgeDist: 108, ridgeH: 6.5, houseDist: 84, houseMaxTop: 11 };
+    const ridgeMat = new THREE.MeshBasicMaterial({ color: 0xc79a68, fog: true });
+    // elevação baixa: 4 faixas largas e baixas atrás dos muros
+    // (topo y=6.5, só um pouco acima do muro de 5.2 — não domina a tela)
+    for (const [rx, rz, ry] of [[0, -BACKDROP.ridgeDist, 0], [0, BACKDROP.ridgeDist, 0],
+                                [-BACKDROP.ridgeDist, 0, Math.PI / 2], [BACKDROP.ridgeDist, 0, Math.PI / 2]]) {
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(240, BACKDROP.ridgeH, 26), ridgeMat);
+      ridge.position.set(rx, BACKDROP.ridgeH / 2 - .5, rz);
+      ridge.rotation.y = ry;
+      mapGroups.favela.add(ridge);
     }
-    for (const [hx, hz, ry] of [[0, -HILL.dist, 0], [-HILL.dist, 0, Math.PI / 2],
-                                [HILL.dist, 0, -Math.PI / 2], [0, HILL.dist, Math.PI]]) {
-      const hill = new THREE.Mesh(hillGeo, hillMat);
-      hill.position.set(hx, HILL.baseY, hz); hill.rotation.y = ry;
-      hill.scale.set(HILL.sx, 1, HILL.sz);
-      hill.frustumCulled = false; // backdrop gigante: nunca some por culling
-      mapGroups.favela.add(hill);
-    }
-    // casinhas do morro também em material BÁSICO (cor própria visível,
-    // sem luz): textura de casa colorida x cor da instância, com névoa.
-    const hillHouses = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(3.4, 2.6, 3.2),
-      new THREE.MeshBasicMaterial({ map: houseMats[0].map, fog: true }), 420);
-    hillHouses.frustumCulled = false;
+    // linha de casinhas baixas atrás do muro: cor clara própria por
+    // instância, SEM mapa/textura (textura x cor escurecia e criava
+    // as manchas), telhado claro separado. Alturas contidas: topo
+    // máximo ~11 a 84 de distância, céu livre acima.
+    const bgPalette = [0xe8b877, 0xdd9a72, 0xa9c6d4, 0xd8d0b8, 0xbccb9a, 0xe0b3c4, 0xf0d49a, 0xc9a17e, 0xf2ead2];
+    const bgCount = 176;
+    const bgHouses = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true }), bgCount);
+    const bgRoofs = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({ color: 0xd8cfbc, fog: true }), bgCount);
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
-    const palette = [0xd9a05b, 0xc96f4a, 0x7fa8b8, 0xb8b09a, 0xa8b87f, 0xc98ba6, 0xe0c184, 0x9c6b4f, 0xe8e0cc];
-    const hillTopY = HILL.baseY + HILL.height / 2; // 26
-    for (let i = 0; i < 420; i++) {
+    for (let i = 0; i < bgCount; i++) {
       const side = i % 4;
-      // amostra DIRETO na encosta que olha p/ a viela: raio normalizado
-      // rN entre .12 (perto do topo) e .8 (parte baixa), ângulo aberto
-      // em volta da direção do centro — nenhuma casinha enterrada nem
-      // atrás do morro. Altura = superfície do cone nesse rN + folga.
-      const rN = .12 + rnd() * .68;
-      const theta = (rnd() * 2 - 1) * 1.15;
-      const along = Math.sin(theta) * rN * HILL.radius * HILL.sx;
-      const depth = HILL.dist - Math.cos(theta) * rN * HILL.radius * HILL.sz;
-      const height = hillTopY - HILL.height * rN + 1.4 + rnd() * 1.2;
-      let x = along, z = -depth;
-      if (side === 1) { x = -depth; z = along; }
-      if (side === 2) { x = depth; z = along; }
+      const row = (i >> 2) % 2;                 // duas fileiras desencontradas
+      const along = -78 + ((i >> 3) % 22) * 7.4 + rnd() * 2.4;
+      const depth = BACKDROP.houseDist + row * 11 + rnd() * 3;
+      const w = 5.6 + rnd() * 2.6, d = 5 + rnd() * 2;
+      const h = 4.6 + rnd() * 2.4 + row * 2.2;   // fileira de trás um pouco mais alta
+      let x = along, z = -depth, ry = 0;
+      if (side === 1) { x = -depth; z = along; ry = Math.PI / 2; }
+      if (side === 2) { x = depth; z = along; ry = Math.PI / 2; }
       if (side === 3) { x = along; z = depth; }
-      dummy.position.set(x, height, z);
-      dummy.rotation.set(0, rnd() * Math.PI, 0);
-      const sc = 1.15 + rnd() * 1.35;
-      dummy.scale.set(sc, sc * (.8 + rnd() * .7), sc);
+      dummy.position.set(x, h / 2, z);
+      dummy.rotation.set(0, ry, 0);
+      dummy.scale.set(w, h, d);
       dummy.updateMatrix();
-      hillHouses.setMatrixAt(i, dummy.matrix);
-      hillHouses.setColorAt(i, col.setHex(palette[(rnd() * palette.length) | 0]));
+      bgHouses.setMatrixAt(i, dummy.matrix);
+      bgHouses.setColorAt(i, col.setHex(bgPalette[(rnd() * bgPalette.length) | 0]));
+      dummy.position.y = h + .22;
+      dummy.scale.set(w + .5, .44, d + .5);
+      dummy.updateMatrix();
+      bgRoofs.setMatrixAt(i, dummy.matrix);
     }
-    if (hillHouses.instanceColor) hillHouses.instanceColor.needsUpdate = true;
-    mapGroups.favela.add(hillHouses);
+    if (bgHouses.instanceColor) bgHouses.instanceColor.needsUpdate = true;
+    mapGroups.favela.add(bgHouses);
+    mapGroups.favela.add(bgRoofs);
 
     // canaleta de drenagem no meio da viela + bordas pintadas gastas
     const drainMat = stdMat({ map: texConcrete, color: 0x6e6252, roughness: .9 }, .8, .3);
@@ -2101,25 +2224,48 @@ function updateViewDetailQuality() {
    Nada de cilindro solto: cada trecho nasce e morre dentro do
    seguinte, com esfera de junta do mesmo material. */
 const _vA = new THREE.Vector3(), _vB = new THREE.Vector3(), _vUp = new THREE.Vector3(0, 1, 0);
-/* Trecho de membro entre dois pontos: cilindro afunilado de 20 lados
-   orientado no eixo real do braço + esferas nas juntas (mesmo material,
-   leem como músculo/tecido contínuo, não como tubo segmentado). */
-function limbSeg(parent, a, b, rA, rB, mat, flat = .9) {
+/* Trecho de membro entre dois pontos: perfil torneado (lathe) com
+   volume muscular — incha no meio do trecho e afina nas juntas, seção
+   elíptica assimétrica (mais larga que funda) e um bojo de músculo
+   deslocado do eixo. Nada de cilindro de raio constante: era isso que
+   lia como tubo mesmo com esfera nas juntas. */
+function limbSeg(parent, a, b, rA, rB, mat, flat = .78) {
   _vA.set(a[0], a[1], a[2]); _vB.set(b[0], b[1], b[2]);
   const dir = _vB.clone().sub(_vA), len = dir.length();
-  const key = `l${rA.toFixed(3)},${rB.toFixed(3)},${len.toFixed(3)}`;
-  const m = new THREE.Mesh(sharedGeo(key, () => new THREE.CylinderGeometry(rB, rA, len, 20, 1)), mat);
-  m.position.copy(_vA).add(_vB).multiplyScalar(.5);
-  m.quaternion.setFromUnitVectors(_vUp, dir.normalize());
-  m.scale.set(1, 1, flat); // seção elíptica: braço não é tubo redondo
-  parent.add(m);
+  const key = `m${rA.toFixed(3)},${rB.toFixed(3)},${len.toFixed(3)}`;
+  const geo = sharedGeo(key, () => {
+    const pts = [];
+    const N = 10;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      // perfil: fino nas pontas, bojo muscular assimétrico no meio
+      const bulge = 1 + .22 * Math.sin(Math.PI * Math.pow(t, .82));
+      const r = (rA + (rB - rA) * t) * bulge;
+      pts.push(new THREE.Vector2(Math.max(r, .001), (t - .5) * len));
+    }
+    return new THREE.LatheGeometry(pts, 20);
+  });
+  const grp = new THREE.Group();
+  grp.position.copy(_vA).add(_vB).multiplyScalar(.5);
+  grp.quaternion.setFromUnitVectors(_vUp, dir.clone().normalize());
+  parent.add(grp);
+  const m = new THREE.Mesh(geo, mat);
+  m.scale.set(1.14, 1, flat); // elíptico assimétrico: largo de lado, raso de frente
+  grp.add(m);
+  // bojo de músculo deslocado do eixo (antebraço/bíceps não são simétricos)
+  const rMid = (rA + rB) / 2;
+  const lump = new THREE.Mesh(sharedGeo('lump' + rMid.toFixed(3),
+    () => new THREE.SphereGeometry(rMid, 16, 12)), mat);
+  lump.position.set(rMid * .34, -len * .08, rMid * .18);
+  lump.scale.set(.92, Math.max(len / (rMid * 2.1), 1.1), .8);
+  grp.add(lump);
   for (const [pt, r] of [[a, rA], [b, rB]]) {
     const j = new THREE.Mesh(sharedGeo('j' + r.toFixed(3), () => new THREE.SphereGeometry(r, 18, 13)), mat);
     j.position.set(pt[0], pt[1], pt[2]);
-    j.scale.set(1, .96, flat);
+    j.scale.set(1.1, .96, flat);
     parent.add(j);
   }
-  return m;
+  return grp;
 }
 /* Dobra de tecido: anel achatado ao redor da manga, perpendicular ao
    eixo do braço naquele ponto, um tom abaixo da manga. */
@@ -2179,28 +2325,28 @@ function buildArm(side, gripKind) {
   // ---- mão: palma + costas + nós ----
   const palm = new THREE.Mesh(sharedGeo('palm', () => new THREE.SphereGeometry(.046, 20, 15)), gloveMat);
   palm.scale.set(.78, 1.06, 1.3);
-  palm.position.set(grip ? side * .02 : -side * .012, grip ? -.008 : -.02, grip ? .018 : .004);
+  palm.position.set(grip ? side * .034 : -side * .012, grip ? -.008 : -.02, grip ? .018 : .004); // palma FORA da face do punho: luva direita visível
   palm.rotation.x = grip ? .34 : .1;
   palm.rotation.z = side * -.12;
   arm.add(palm);
   const back = new THREE.Mesh(sharedGeo('handback', () => new THREE.SphereGeometry(.042, 18, 13)), gloveMat);
   back.scale.set(.82, .62, 1.22);
-  back.position.set(grip ? side * .03 : -side * .02, grip ? .026 : .012, grip ? .006 : -.002);
+  back.position.set(grip ? side * .044 : -side * .02, grip ? .026 : .012, grip ? .006 : -.002);
   back.rotation.x = grip ? .3 : .06;
   arm.add(back);
-  const backPad = gbox(arm, grip ? side * .052 : -side * .042, grip ? .018 : .004, .004,
+  const backPad = gbox(arm, grip ? side * .066 : -side * .042, grip ? .018 : .004, .004,
     .014, .05, .068, glovePadMat);
   backPad.rotation.x = grip ? .3 : .06;
   // ---- dedos abraçando a pegada (sem atravessar a arma) ----
   if (grip) {
     // indicador estendido até o gatilho (frente/alto do punho)
-    const idx = buildFinger(arm, side * .008, .042, -.026, .078, .3, side);
+    const idx = buildFinger(arm, side * .024, .042, -.026, .078, .3, side);
     idx.rotation.x = -.72; idx.rotation.z = side * .18;
     // médio/anelar/mínimo descem pela frente do punho e fecham atrás
     const lens = [.088, .084, .068];
     for (let i = 0; i < 3; i++) {
-      const f = buildFinger(arm, side * .004, .012 - i * .026, -.034, lens[i], .72, side);
-      f.rotation.z = side * .34;
+      const f = buildFinger(arm, side * .026, .012 - i * .026, -.038, lens[i], .72, side);
+      f.rotation.z = side * .52; // pontas cruzam a frente do punho p/ o lado visível
       f.rotation.y = side * -.14;
     }
     // polegar do lado esquerdo do punho, apontando p/ cima/frente
@@ -2221,8 +2367,8 @@ function buildArm(side, gripKind) {
   }
   // ---- pulso: pele, faixa da luva, relógio no esquerdo ----
   const wristA = [side * .026, -.042, .052], wristB = [side * .04, -.082, .1];
-  limbSeg(arm, wristA, wristB, .03, .034, skinMat, .9);
-  limbSeg(arm, [side * .036, -.068, .086], [side * .046, -.1, .122], .04, .044, glovePadMat, .92);
+  limbSeg(arm, wristA, wristB, .024, .028, skinMat, .82); // pulso fino de verdade
+  limbSeg(arm, [side * .036, -.068, .086], [side * .046, -.1, .122], .036, .042, glovePadMat, .85);
   if (side < 0) {
     const strap = new THREE.Mesh(sharedGeo('watchstrap', () => new THREE.TorusGeometry(.037, .009, 8, 20)), gunPolymer);
     strap.position.set(-.04, -.072, .096);
@@ -2238,15 +2384,17 @@ function buildArm(side, gripKind) {
   // ---- antebraço + braço: curva orgânica afunilada até sair da tela ----
   const elbowPt = [side * .128, -.212, .292];
   const path = [
-    [[side * .046, -.1, .122], .043],
-    [[side * .062, -.142, .172], .052],   // músculo do antebraço
-    [[side * .092, -.172, .232], .055],
-    [elbowPt, .056],                       // cotovelo
-    [[side * .168, -.268, .392], .066],     // braço (bíceps)
-    [[side * .212, -.33, .5], .072],     // sai da tela embaixo
+    [[side * .046, -.1, .122], .04],     // punho da manga (justo)
+    [[side * .064, -.144, .174], .056],   // bojo do antebraço
+    [[side * .094, -.174, .234], .05],    // afina antes do cotovelo
+    [elbowPt, .052],                       // cotovelo
+    [[side * .17, -.27, .394], .068],     // bíceps/manga larga
+    [[side * .214, -.332, .5], .074],     // sai da tela embaixo
   ];
   for (let i = 0; i < path.length - 1; i++)
-    limbSeg(arm, path[i][0], path[i + 1][0], path[i][1], path[i + 1][1], camoMat, .9);
+    limbSeg(arm, path[i][0], path[i + 1][0], path[i][1], path[i + 1][1], camoMat, .78);
+  // manga solta com volume: sino de tecido sobre o início do antebraço
+  limbSeg(arm, [side * .05, -.112, .138], [side * .068, -.152, .186], .052, .046, camoFoldMat, .82);
   // dobras de tecido no punho da manga, meio do antebraço e cotovelo
   sleeveFold(arm, [side * .052, -.116, .14], path[2][0], .047);
   sleeveFold(arm, [side * .076, -.166, .202], path[3][0], .055);
@@ -2274,7 +2422,29 @@ function buildArm(side, gripKind) {
 function buildViewGun(kind) {
   const g = new THREE.Group();
   let mag = null, muzzle = null, magCurve = null, charge = null, bolt = null;
-  if (kind === 'deagle') {
+  if (kind === 'faca') {
+    /* faca tatica propria: lamina com fio e sulco, guarda, cabo
+       texturizado com frisos e pomo — mao direita segurando */
+    const blade = gbox(g, 0, .015, -.24, .008, .052, .34, gunSteel);
+    blade.rotation.x = -.04;
+    const tip = gbox(g, 0, .008, -.43, .007, .034, .09, gunSteel);
+    tip.rotation.x = .38;                                  // ponta afilada
+    gbox(g, 0, .032, -.24, .01, .012, .3, gunDark);        // sulco da lamina
+    gbox(g, 0, -.014, -.24, .009, .008, .32, gunSteel);    // fio
+    for (let i = 0; i < 5; i++) fineDetail(gbox(g, .006, .02, -.36 + i * .05, .004, .02, .012, gunDark)); // serrilha
+    gbox(g, 0, 0, -.055, .07, .016, .03, gunDark);         // guarda
+    const handle = gcyl(g, 0, -.01, .045, .021, .024, .17, gunPolymer, 14);
+    handle.rotation.x = Math.PI / 2 - .08;
+    for (let i = 0; i < 5; i++) {
+      const rib = new THREE.Mesh(sharedGeo('kniferib', () => new THREE.TorusGeometry(.024, .004, 6, 16)), gunDark);
+      rib.position.set(0, -.01 - i * .002, -.01 + i * .03); rib.rotation.x = .08;
+      g.add(rib); fineDetail(rib);
+    }
+    gbox(g, 0, -.018, .135, .045, .045, .025, gunMetal);   // pomo
+    const hole = new THREE.Mesh(sharedGeo('knifehole', () => new THREE.TorusGeometry(.014, .004, 6, 14)), gunSteel);
+    hole.position.set(0, -.03, .16); g.add(hole); fineDetail(hole);
+    muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -.48); g.add(muzzle);
+  } else if (kind === 'deagle') {
     gbox(g, 0, .02, -.1, .045, .07, .3);                    // ferrolho
     gbox(g, 0, -.015, -.22, .035, .045, .1, gunDark);       // cano
     gbox(g, 0, -.1, .02, .042, .17, .07, gunDark, .22);    // empunhadura
@@ -2354,8 +2524,50 @@ function buildViewGun(kind) {
   }
   // detalhes que continuam visíveis sobre o modelo GLB: mira traseira,
   // trilho superior e carregador curvo (como na referência)
-  if (kind !== 'deagle') {
+  if (kind === 'deagle') {
     const detail = new THREE.Group(); detail.name = 'detail'; g.add(detail);
+    for (let i = 0; i < 6; i++) { // serrilhas do ferrolho
+      fineDetail(gbox(detail, .026, .02, -.02 + i * .018, .006, .05, .008, gunDark));
+      fineDetail(gbox(detail, -.026, .02, -.02 + i * .018, .006, .05, .008, gunDark));
+    }
+    gbox(detail, 0, .062, -.26, .014, .03, .014, gunDark);       // massa de mira
+    gbox(detail, -.02, .062, .045, .012, .028, .03, gunDark);    // alcas traseiras
+    gbox(detail, .02, .062, .045, .012, .028, .03, gunDark);
+    const hammer = gbox(detail, 0, .045, .075, .02, .045, .03, gunMetal); hammer.rotation.x = -.5;
+    gbox(detail, 0, -.045, -.06, .016, .014, .12, gunDark);      // guarda-mato
+    for (let i = 0; i < 5; i++) fineDetail(gbox(detail, 0, -.06 - i * .026, .045 + i * .006, .046, .01, .06, gunPolymer)); // frisos do cabo
+    const dc = document.createElement('canvas'); dc.width = 256; dc.height = 48;
+    const dg = dc.getContext('2d');
+    dg.fillStyle = '#33383e'; dg.fillRect(0, 0, 256, 48);
+    dg.fillStyle = 'rgba(230,234,238,.9)'; dg.font = 'bold 24px Arial';
+    dg.fillText('DESERT .50 · SP', 18, 32);
+    const dmark = new THREE.Mesh(new THREE.PlaneGeometry(.13, .024),
+      new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(dc), roughness: .4, metalness: .6 }));
+    dmark.position.set(.028, .02, -.12); dmark.rotation.y = Math.PI / 2; detail.add(dmark);
+  }
+  if (kind !== 'deagle' && kind !== 'faca') {
+    const detail = new THREE.Group(); detail.name = 'detail'; g.add(detail);
+    if (kind === 'awp') { // sniper com cara propria: ferrolho, bipé, apoio de bochecha
+      const boltHandle = gcyl(detail, .055, .01, .06, .009, .009, .07, gunSteel, 10);
+      boltHandle.rotation.z = Math.PI / 2 - .5;
+      const boltKnob = new THREE.Mesh(sharedGeo('boltknob', () => new THREE.SphereGeometry(.018, 12, 9)), gunPolymer);
+      boltKnob.position.set(.095, -.005, .06); detail.add(boltKnob);
+      for (const sx of [-1, 1]) {
+        const leg = gcyl(detail, sx * .05, -.16, -.52, .008, .01, .3, gunDark, 8);
+        leg.rotation.z = sx * .32; leg.rotation.x = .18;
+        gbox(detail, sx * .1, -.3, -.55, .05, .014, .07, gunDark); // pe do bipé
+      }
+      gbox(detail, 0, .035, .3, .055, .045, .2, gunPolymer);       // apoio de bochecha
+      gbox(detail, 0, -.1, -.02, .045, .13, .08, gunMetal);        // carregador reto
+      const ac = document.createElement('canvas'); ac.width = 256; ac.height = 48;
+      const ag = ac.getContext('2d');
+      ag.fillStyle = '#2c3330'; ag.fillRect(0, 0, 256, 48);
+      ag.fillStyle = 'rgba(226,236,228,.9)'; ag.font = 'bold 24px Arial';
+      ag.fillText('AWP .338 · STRIKE POINT', 10, 32);
+      const amark = new THREE.Mesh(new THREE.PlaneGeometry(.17, .032),
+        new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(ac), roughness: .42, metalness: .55 }));
+      amark.position.set(.032, -.01, -.02); amark.rotation.y = Math.PI / 2; detail.add(amark);
+    }
     // mira traseira com abertura (anel + hastes)
     const ring = new THREE.Mesh(new THREE.TorusGeometry(.026, .008, 8, 18), gunDark);
     ring.position.set(0, .105, .1); detail.add(ring);
@@ -2470,11 +2682,12 @@ function buildViewGun(kind) {
   // gatilho), esquerdo no guarda-mão/grip; manga camuflada, cotoveleira,
   // relógio e luva tática com dedos segmentados (buildArm)
   const handR = buildArm(1, 'grip');
-  handR.position.set(.005, -.115, kind === 'deagle' ? .035 : .105);
+  handR.position.set(.012, kind === 'faca' ? -.075 : -.115,
+    kind === 'deagle' ? .035 : kind === 'faca' ? .06 : .105);
   handR.rotation.z = -.08;
   g.add(handR);
   let handL = null;
-  if (kind !== 'deagle') {
+  if (kind !== 'deagle' && kind !== 'faca') {
     handL = buildArm(-1, 'handguard');
     // mão esquerda envolve o grip vertical sob o guarda-mão
     handL.position.set(-.008, -.095, kind === 'awp' ? -.3 : -.345);
@@ -2488,7 +2701,7 @@ function buildViewGun(kind) {
   g.add(flash);
   const flash2 = flash.clone(); flash2.rotation.z = Math.PI / 2; g.add(flash2);
   // deslocamento extra só no retrato (pistola é curta e ficaria no centro)
-  const portraitOffset = kind === 'deagle' ? { x: .055, y: -.06 } : kind === 'awp' ? { x: -.015, y: .01 } : { x: 0, y: 0 };
+  const portraitOffset = kind === 'deagle' ? { x: .055, y: -.06 } : kind === 'faca' ? { x: .04, y: -.04 } : kind === 'awp' ? { x: -.015, y: .01 } : { x: 0, y: 0 };
   // bases p/ animação procedural estilo CS (sacar, recarga, balanço)
   const hands = handL ? [handR, handL] : [handR];
   for (const h of hands) h.userData.base = h.position.clone();
@@ -2552,7 +2765,7 @@ const gunFillCool = new THREE.PointLight(0xbdd4ff, 3.4, 4); // preenchimento fri
 gunFillCool.position.set(-.42, .12, .22);
 camera.add(gunFillCool);
 camera.add(gunRig);
-const viewGuns = { m4: buildViewGun('m4'), awp: buildViewGun('awp'), deagle: buildViewGun('deagle') };
+const viewGuns = { m4: buildViewGun('m4'), awp: buildViewGun('awp'), deagle: buildViewGun('deagle'), faca: buildViewGun('faca') };
 for (const k in viewGuns) { viewGuns[k].group.visible = k === 'm4'; gunRig.add(viewGuns[k].group); }
 updateViewDetailQuality();
 const muzzleLight = new THREE.PointLight(0xffb35c, 0, 9);
@@ -2576,11 +2789,24 @@ function nameSprite(name, team, zombie) {
 function buildSoldier(team, name, skinKind) {
   const zombie = skinKind === 'zumbi';
   const accent = new THREE.MeshStandardMaterial({ color: zombie ? 0x558b2f : (team === 'alpha' ? 0x1e88e5 : 0xfb6a00), roughness: .7, emissive: zombie ? 0x1b3305 : (team === 'alpha' ? 0x0a2c4d : 0x4d1e00), emissiveIntensity: .55 }); // time legível de longe
+  /* cada personagem com roupa/colete/capacete proprios (distinto de
+     longe, sem apagar a faixa do time) */
+  const CHAR_LOOK = {
+    camo:       { uniform: 0xa8b89a, vest: 0x3a4232, helm: 0x4a5540 },
+    swat:       { uniform: 0x5a6a7a, vest: 0x1e242c, helm: 0x232a33 },
+    desert:     { uniform: 0xe2c491, vest: 0x8a6f47, helm: 0xcbb27e },
+    specops:    { uniform: 0x4c5157, vest: 0x15181c, helm: 0x1d2126 },
+    morador:    { uniform: 0xf0b46a, vest: 0xc2543a, helm: 0xd83a5c },
+    motoqueiro: { uniform: 0x7a6258, vest: 0x2a2226, helm: 0x1c1f24 },
+    policial:   { uniform: 0x7ea6d8, vest: 0x1d3a63, helm: 0x24497c },
+  };
+  const look = CHAR_LOOK[skinKind] || CHAR_LOOK.camo;
   const uniform = new THREE.MeshStandardMaterial({
     map: texCamo, roughness: .95,
-    color: zombie ? 0x5d6b4a : (team === 'alpha' ? 0x9fb4c4 : 0xc4a582), // roupa rasgada esverdeada
+    color: zombie ? 0x5d6b4a : look.uniform,
   });
-  const vest = new THREE.MeshStandardMaterial({ color: zombie ? 0x3a4034 : 0x2e332a, roughness: .9 });
+  const vest = new THREE.MeshStandardMaterial({ color: zombie ? 0x3a4034 : look.vest, roughness: .9 });
+  const helmMat = new THREE.MeshStandardMaterial({ color: look.helm, roughness: .62, metalness: .12 });
   const skin = new THREE.MeshStandardMaterial({ color: zombie ? 0x9db380 : 0xc79b78, roughness: .8 });
   const root = new THREE.Group();
   const hips = new THREE.Group(); hips.position.y = .98; root.add(hips);
@@ -2624,9 +2850,23 @@ function buildSoldier(team, name, skinKind) {
   const headG = new THREE.Group(); headG.position.y = .78; torso.add(headG);
   const head = new THREE.Mesh(new THREE.SphereGeometry(.145, 14, 12), skin);
   head.position.y = .1; head.castShadow = true; headG.add(head);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(.165, 14, 10, 0, Math.PI * 2, 0, Math.PI * .55), vest);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(.165, 14, 10, 0, Math.PI * 2, 0, Math.PI * .55), helmMat);
   helmet.position.y = .13; helmet.castShadow = true; headG.add(helmet);
-  part(headG, 0, .16, -.13, .2, .05, .1, vest);              // aba do capacete
+  part(headG, 0, .16, -.13, .2, .05, .1, helmMat);           // aba do capacete
+  if (!zombie) { // detalhes por personagem no procedural
+    if (skinKind === 'specops') part(headG, 0, .07, -.145, .17, .17, .025,
+      new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: .85 })); // mascara
+    if (skinKind === 'motoqueiro') {
+      const visor = new THREE.Mesh(new THREE.SphereGeometry(.175, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: .18, metalness: .4 }));
+      visor.position.y = .11; visor.scale.set(.95, 1.02, 1.02); headG.add(visor);
+    }
+    if (skinKind === 'morador') part(headG, 0, .17, .16, .19, .03, .16, helmMat); // aba p/ tras
+    if (skinKind === 'swat' || skinKind === 'policial')
+      part(torso, 0, .44, -.225, .2, .07, .02, accent);      // placa do peito
+    part(torso, -.24, .18, -.2, .07, .16, .05, vest);        // coldre/bolsos laterais
+    part(torso, .24, .18, -.2, .07, .16, .05, vest);
+  }
   part(headG, 0, .08, -.14, .19, .06, .03, gunDark);         // óculos
   if (zombie) {
     // zumbi: sem capacete/oculos, olhos vermelhos, tiras de roupa rasgada,
@@ -2909,13 +3149,18 @@ function attachSoldierModel(soldier) {
   soldier.attached = true;
 }
 function loadModels() {
-  if (!THREE.GLTFLoader) return;
+  if (!THREE.GLTFLoader) { LoadScreen.bootReady(); return; }
   const loader = new THREE.GLTFLoader();
-  const jobs = Object.entries(MODEL_FILES).map(([kind, url]) =>
+  const entries = Object.entries(MODEL_FILES);
+  let doneModels = 0;
+  LoadScreen.bootModels(0, entries.length);
+  const jobs = entries.map(([kind, url]) =>
     loader.loadAsync(url)
       .then((g) => { modelTemplates[kind] = { scene: g.scene, animations: g.animations || [] }; })
-      .catch((e) => console.warn('Modelo não carregou (fallback procedural):', kind, e && e.message)));
+      .catch((e) => console.warn('Modelo não carregou (fallback procedural):', kind, e && e.message))
+      .finally(() => LoadScreen.bootModels(++doneModels, entries.length)));
   Promise.allSettled(jobs).then(() => {
+    LoadScreen.bootReady();
     try { applyPropModels(); } catch (e) { console.warn('props GLB', e); }
     try { applyViewGunModels(); } catch (e) { console.warn('arma GLB', e); }
     for (const r of remotes.values()) { try { attachSoldierModel(r.soldier); } catch (e) { console.warn('soldado GLB', e); } }
@@ -2936,6 +3181,77 @@ const WEAPON_SKIN_CONF = {
   lava:    { level: 7, label: 'Lava', color: 0x2b1410, emissive: 0xd63c00, emissiveIntensity: 1.05, roughness: .5, metalness: .4 },
 };
 const _wskinMatCache = new Map();
+const _wskinTexCache = new Map();
+/* Desenho procedural proprio por skin (sem copiar skin de outro jogo):
+ * deserto = camuflagem areia; neon = circuito ciano; ouro = escovado;
+ * lava = basalto rachado com brilho nas fendas. */
+function wskinTexture(skinKind) {
+  let t = _wskinTexCache.get(skinKind);
+  if (t) return t;
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  if (skinKind === 'deserto') {
+    g.fillStyle = '#c9a86a'; g.fillRect(0, 0, 256, 256);
+    const cols = ['#a9834e', '#e0c188', '#8a6a38', '#b8945c'];
+    for (let i = 0; i < 90; i++) {
+      g.fillStyle = cols[i % cols.length];
+      g.beginPath();
+      g.ellipse(Math.random() * 256, Math.random() * 256, 14 + Math.random() * 38, 8 + Math.random() * 20, Math.random() * 3, 0, 7);
+      g.fill();
+    }
+    grainOver(g, 256, 256, 2600, .14);
+  } else if (skinKind === 'neon') {
+    g.fillStyle = '#0d2129'; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = 'rgba(0,229,255,.95)'; g.lineWidth = 3;
+    for (let i = 0; i < 16; i++) {
+      let x = Math.random() * 256, y = Math.random() * 256;
+      g.beginPath(); g.moveTo(x, y);
+      for (let sIdx = 0; sIdx < 4; sIdx++) {
+        if (Math.random() < .5) x += (Math.random() - .5) * 130; else y += (Math.random() - .5) * 130;
+        g.lineTo(x, y);
+      }
+      g.stroke();
+      g.fillStyle = '#b2f4ff';
+      g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fill();
+    }
+    grainOver(g, 256, 256, 900, .08);
+  } else if (skinKind === 'ouro') {
+    const grad = g.createLinearGradient(0, 0, 256, 256);
+    grad.addColorStop(0, '#f4d35e'); grad.addColorStop(.5, '#c99612'); grad.addColorStop(1, '#ffe082');
+    g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 220; i++) { // escovado
+      g.strokeStyle = `rgba(${Math.random() < .5 ? '255,240,180' : '140,95,10'},${.12 + Math.random() * .25})`;
+      g.lineWidth = 1;
+      const y = Math.random() * 256;
+      g.beginPath(); g.moveTo(0, y); g.lineTo(256, y + (Math.random() - .5) * 14); g.stroke();
+    }
+    g.strokeStyle = 'rgba(120,80,8,.55)'; g.lineWidth = 2;
+    for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(i * 40, 0); g.lineTo(i * 40 + 60, 256); g.stroke(); }
+  } else { // lava
+    g.fillStyle = '#1d100c'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 60; i++) {
+      g.fillStyle = `rgba(${40 + Math.random() * 30},${24 + Math.random() * 16},18,.8)`;
+      g.beginPath();
+      g.ellipse(Math.random() * 256, Math.random() * 256, 16 + Math.random() * 34, 10 + Math.random() * 22, Math.random() * 3, 0, 7);
+      g.fill();
+    }
+    for (let i = 0; i < 26; i++) { // fendas acesas
+      let x = Math.random() * 256, y = Math.random() * 256;
+      g.strokeStyle = 'rgba(255,92,0,.95)'; g.lineWidth = 2.6;
+      g.shadowColor = 'rgba(255,110,0,.9)'; g.shadowBlur = 7;
+      g.beginPath(); g.moveTo(x, y);
+      for (let sIdx = 0; sIdx < 5; sIdx++) { x += (Math.random() - .5) * 74; y += (Math.random() - .5) * 74; g.lineTo(x, y); }
+      g.stroke();
+    }
+    g.shadowBlur = 0;
+  }
+  t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = MAX_ANISO;
+  _wskinTexCache.set(skinKind, t);
+  return t;
+}
 function wskinMaterial(orig, skinKind) {
   const conf = WEAPON_SKIN_CONF[skinKind];
   if (!conf || skinKind === 'padrao') return orig;
@@ -2943,17 +3259,24 @@ function wskinMaterial(orig, skinKind) {
   let m = _wskinMatCache.get(key);
   if (!m) {
     m = orig.clone();
-    if (m.color) m.color.setHex(conf.color);
-    if ('emissive' in m) { m.emissive.setHex(conf.emissive); m.emissiveIntensity = conf.emissiveIntensity; }
+    const tex = wskinTexture(skinKind);
+    m.map = tex;
+    if (m.color) m.color.setHex(0xffffff);
+    if ('emissive' in m) {
+      m.emissive.setHex(conf.emissive);
+      m.emissiveMap = tex; // neon/lava brilham no desenho, nao na peca toda
+      m.emissiveIntensity = conf.emissiveIntensity;
+    }
     if ('roughness' in m) m.roughness = conf.roughness;
     if ('metalness' in m) m.metalness = conf.metalness;
+    m.bumpMap = tex; m.bumpScale = .18;
+    m.envMapIntensity = 1.15;
     _wskinMatCache.set(key, m);
   }
   return m;
 }
 function applyWeaponSkin(skinKind) {
-  const vg = viewGuns.m4;
-  vg.group.traverse((o) => {
+  for (const vg of Object.values(viewGuns)) vg.group.traverse((o) => {
     if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
     let n = o, isHand = false;
     while (n) { if (n.name === 'hand') { isHand = true; break; } n = n.parent; }
@@ -2979,6 +3302,7 @@ const WEAPONS = {
   m4:     { label: 'M4A1 · AUTOMÁTICO', mag: 30, reserve: Infinity, dmg: 26, headMul: 2.4, rpm: 640, auto: true,  reload: 2.1, spread: .012, kick: .011 },
   awp:    { label: 'AWP · FERROLHO',    mag: 5,  reserve: Infinity, dmg: 108, headMul: 1.6, rpm: 42,  auto: false, reload: 3.1, spread: .0006, kick: .05 },
   deagle: { label: 'DESERT EAGLE',      mag: 7,  reserve: Infinity, dmg: 52, headMul: 2.2, rpm: 220, auto: false, reload: 1.6, spread: .006, kick: .03 },
+  faca:   { label: 'FACA TÁTICA · CORPO A CORPO', mag: 1, reserve: Infinity, dmg: 58, headMul: 1.5, rpm: 110, auto: false, reload: 0, spread: 0, kick: .02 },
 };
 const player = {
   skin: 'camo', map: 'praca', mode: 'tdm', wskin: 'padrao',
@@ -2988,7 +3312,7 @@ const player = {
   yaw: 0, pitch: 0, hp: 100, armor: 100, alive: true,
   money: 800, nades: 1, kills: 0, round: 1,
   primary: 'm4', secondary: null, current: 'm4',
-  ammo: { m4: { mag: 30, res: Infinity }, awp: { mag: 5, res: Infinity }, deagle: { mag: 7, res: Infinity } }, // reserva infinita: nunca fica indefeso
+  ammo: { m4: { mag: 30, res: Infinity }, awp: { mag: 5, res: Infinity }, deagle: { mag: 7, res: Infinity }, faca: { mag: 1, res: Infinity } }, // reserva infinita: nunca fica indefeso
   reloadingUntil: 0, reloadStart: 0, lastShot: 0, firing: false, aiming: false,
   bobPhase: 0, recoil: 0, stepAcc: 0,
   drawStart: 0, drawUntil: 0, shotCount: 0,
@@ -3002,7 +3326,7 @@ let matchEndsAt = Date.now() + 5 * 60 * 1000;
 let humansOnline = 1;
 let snapPlayers = []; // jogadores decodificados (roster + snapshot enxuto)
 const roster = new Map(); // id -> {name, team, bot, skin, account}
-const WEAPON_BY_CODE = ['m4', 'awp', 'deagle'];
+const WEAPON_BY_CODE = ['m4', 'awp', 'deagle', 'faca'];
 function applyRoster(list) {
   roster.clear();
   for (const r of list || []) roster.set(r.id, r);
@@ -3043,11 +3367,12 @@ function updateHUD() {
   $('armorNum').textContent = Math.max(0, Math.round(player.armor));
   $('armorBar').style.width = clamp(player.armor, 0, 100) + '%';
   const a = player.ammo[player.current];
-  $('ammoMag').textContent = a.mag;
-  $('ammoRes').textContent = '/ ∞';
+  $('ammoMag').textContent = player.current === 'faca' ? '—' : a.mag;
+  $('ammoRes').textContent = player.current === 'faca' ? 'corpo a corpo' : '/ ∞';
   const lowAmmo = a.mag <= Math.ceil(WEAPONS[player.current].mag * .25);
   $('ammoMag').style.color = lowAmmo ? '#ff5252' : '';
-  $('reloadHint').textContent = a.mag === 0 ? 'Recarregando… reserva infinita'
+  $('reloadHint').textContent = player.current === 'faca' ? 'Clique p/ golpear · tecla 1 volta p/ arma'
+    : a.mag === 0 ? 'Recarregando… reserva infinita'
     : lowAmmo ? (isTouch ? 'Munição baixa — toque em recarregar' : 'Munição baixa — tecla R recarrega')
     : (isTouch ? 'Botão de recarga · reserva infinita' : 'Tecla R · Recarregar · reserva infinita');
   $('weaponName').textContent = WEAPONS[player.current].label;
@@ -3079,7 +3404,7 @@ function startDraw(ms = 480) {
 }
 function switchWeapon(kind) {
   if (!kind || player.current === kind) return;
-  if (kind !== player.primary && kind !== player.secondary) return;
+  if (kind !== player.primary && kind !== player.secondary && kind !== 'faca') return;
   player.current = kind;
   player.reloadingUntil = 0;
   for (const k in viewGuns) viewGuns[k].group.visible = k === kind;
@@ -3100,7 +3425,7 @@ function connect() {
   ws.onopen = () => {
     wsOpen = true;
     setConn(true);
-    if (wantJoin) sendJoin();
+    if (wantJoin) { LoadScreen.matchStage(46, 'Conectado. Entrando na sala...'); sendJoin(); }
     else if (inLobby) requestRooms();
   };
   ws.onmessage = (ev) => {
@@ -3111,6 +3436,7 @@ function connect() {
     if (ws !== mine) return; // conexão antiga (ex.: saiu p/ o lobby)
     wsOpen = false;
     setConn(false);
+    if (wantJoin && !player.joined) LoadScreen.matchConnLost();
     if (wantJoin) {
       $('menuStatus').textContent = 'Conexão caiu — reconectando…';
       clearTimeout(reconnectTimer);
@@ -3126,6 +3452,7 @@ function setConn(ok) {
 }
 function send(obj) { if (wsOpen) ws.send(JSON.stringify(obj)); }
 function sendJoin() {
+  LoadScreen.matchStage(58, 'Entrando na sala ' + player.room + '...');
   send({ t: 'join', name: player.name, room: player.room, skin: player.skin, map: player.map, mode: player.mode, wskin: player.wskin, token: ACCOUNT.token || undefined });
 }
 function joinGame(room) {
@@ -3135,6 +3462,7 @@ function joinGame(room) {
   try { localStorage.setItem('sp-nick', player.name); } catch (e) {}
   history.replaceState(null, '', '#sala=' + player.room + '&mapa=' + player.map + (player.mode === 'zombie' ? '&modo=zumbi' : ''));
   wantJoin = true;
+  LoadScreen.showMatch();
   $('menuStatus').textContent = 'Entrando na sala ' + player.room + '…';
   if (!ws || ws.readyState > 1) connect();
   else if (wsOpen) sendJoin();
@@ -3144,8 +3472,15 @@ function handleMsg(m) {
     player.id = m.id; player.team = m.team; player.room = m.room;
     player.mode = m.mode === 'zombie' ? 'zombie' : 'tdm';
     if (m.wskin) player.wskin = m.wskin;
+    if (m.skin) player.skin = m.skin;
     applyWeaponSkin(player.wskin);
-    if (m.profile) { ACCOUNT.profile = m.profile; paintAccount(); paintWskinPick(); }
+    if (m.loadout) {
+      player.primary = m.loadout.primary === 'awp' ? 'awp' : 'm4';
+      player.secondary = m.loadout.secondary === 'deagle' ? 'deagle' : null;
+      player.current = player.primary;
+      for (const k in viewGuns) viewGuns[k].group.visible = k === player.current;
+    }
+    if (m.profile) { ACCOUNT.profile = m.profile; paintAccount(); syncFromProfile(); }
     applyRoster(m.roster);
     inLobby = false;
     if (m.name) player.name = m.name;
@@ -3158,6 +3493,7 @@ function handleMsg(m) {
     player.hp = 100; player.armor = 100; player.alive = true;
     score = m.score; matchEndsAt = m.endsAt; humansOnline = m.humans;
     player.joined = true;
+    LoadScreen.matchWelcome(m.map, player.mode);
     startDraw(650);
     $('menu').classList.add('hidden');
     $('authGate').classList.add('hidden');
@@ -3166,13 +3502,13 @@ function handleMsg(m) {
     centerMsg(player.mode === 'zombie' ? 'Sobreviva às 10 ondas com sua equipe!' : 'Você é do time ' + (player.team === 'alpha' ? 'ALPHA' : 'BRAVO'));
     toast('Sala ' + player.room + ' · toque em Convite pra chamar os amigos');
     updateHUD();
-    if (!isTouch) (canvas.requestPointerLock && canvas.requestPointerLock() || Promise.resolve()).catch(()=>{});
   } else if (m.t === 'roster') {
     applyRoster(m.players);
   } else if (m.t === 'rooms') {
     renderRooms(m.rooms || []);
   } else if (m.t === 'error') {
     wantJoin = false;
+    LoadScreen.hide();
     $('menuStatus').textContent = m.error || 'Não deu para entrar.';
     toast(m.error || 'Não deu para entrar.');
     enterLobby();
@@ -3186,6 +3522,7 @@ function handleMsg(m) {
     tryShoot._hm = setTimeout(() => { hm.style.opacity = 0; hm.style.fontSize = '22px'; }, m.killed ? 320 : 140);
     if (m.killed) AudioSys.hit(true);
   } else if (m.t === 'snap') {
+    LoadScreen.matchFirstSnap();
     snapPlayers = decodeSnap(m);
     if (!$('scoreboard').classList.contains('hidden')) renderScoreboard();
     score = { alpha: m.s[0], bravo: m.s[1] }; matchEndsAt = m.e; humansOnline = m.h;
@@ -3314,7 +3651,8 @@ function handleMsg(m) {
   } else if (m.t === 'xp') {
     if (m.profile) {
       ACCOUNT.profile = m.profile;
-      paintAccount(); paintWskinPick();
+      paintAccount(); syncFromProfile();
+      if (m.profile.gainedCoins) toast('+' + m.profile.gainedCoins + ' moedas Strike · saldo ' + m.profile.coins);
       if (m.profile.leveledUp)
         centerMsg('NÍVEL ' + m.profile.level + '! Nova skin pode ter desbloqueado no lobby', 3600);
     }
@@ -3429,6 +3767,7 @@ function paintAccount() {
       prof.kills + ' abates · ' + prof.deaths + ' mortes · ' + prof.wins + ' vitórias · ' +
       prof.zombieKills + ' zumbis · próximo nível: ' + prof.xpNext + ' XP';
   } else if (pcStats) pcStats.textContent = 'Cria uma conta grátis p/ salvar nível e desbloquear skins.';
+  paintCoins();
   const gateName = $('gateName');
   if (gateName) gateName.textContent = ACCOUNT.username || '';
   $('gateLogged').classList.toggle('hidden', !logged);
@@ -3461,7 +3800,7 @@ async function doAccountAction(kind) {
     $('accPass').value = '';
     status.textContent = (kind === 'register' ? 'Conta criada! Bom jogo, ' : 'Bem-vindo de volta, ') + data.username + (ACCOUNT.profile ? ' · Nível ' + ACCOUNT.profile.level : '') + '!';
     $('gateStatus').textContent = status.textContent;
-    paintAccount(); paintWskinPick(); fetchRanking();
+    paintAccount(); syncFromProfile(); fetchRanking();
     $('account').classList.add('hidden');
     enterLobby();
     AudioSys.unlock(); AudioSys.buy();
@@ -3473,7 +3812,9 @@ async function doLogout() {
   try { await accountRequest('/api/logout', { token: ACCOUNT.token }); } catch (e) {}
   ACCOUNT.username = null; ACCOUNT.token = null; ACCOUNT.profile = null;
   try { localStorage.removeItem('sp-token'); localStorage.removeItem('sp-account'); } catch (e) {}
-  paintWskinPick();
+  if (!itemUnlocked('chars', player.skin)) player.skin = 'camo';
+  player.wskin = 'padrao'; applyWeaponSkin('padrao');
+  paintSkinPick(); paintWskinPick(); paintCoins();
   $('accountStatus').textContent = 'Você saiu. Dá pra jogar como visitante.';
   paintAccount();
 }
@@ -3482,7 +3823,7 @@ if (ACCOUNT.token) {
   fetch('/api/me', { headers: { Authorization: 'Bearer ' + ACCOUNT.token } })
     .then((r) => r.json())
     .then((data) => {
-      if (data.ok) { ACCOUNT.username = data.username; ACCOUNT.profile = data.profile || null; paintAccount(); paintWskinPick(); }
+      if (data.ok) { ACCOUNT.username = data.username; ACCOUNT.profile = data.profile || null; paintAccount(); syncFromProfile(); }
       else { ACCOUNT.username = null; ACCOUNT.token = null; ACCOUNT.profile = null; paintAccount(); paintWskinPick(); }
     })
     .catch(() => paintAccount());
@@ -3622,6 +3963,7 @@ addEventListener('keydown', (e) => {
   if (k === 'KeyM') toggleSound();
   if (k === 'Digit1') switchWeapon(player.primary);
   if (k === 'Digit2') switchWeapon(player.secondary);
+  if (k === 'Digit3') switchWeapon('faca');
   if (k === 'KeyQ') switchWeapon(player.current === player.primary ? player.secondary : player.primary);
 });
 addEventListener('keyup', (e) => {
@@ -3718,7 +4060,7 @@ function bindTouch() {
   hold('jumpBtn', jump);
   hold('reloadBtn', startReload);
   hold('aimBtn', () => { player.aiming = !player.aiming; });
-  hold('swapBtn', () => switchWeapon(player.current === player.primary ? player.secondary : player.primary));
+  hold('swapBtn', () => switchWeapon(player.current === player.primary ? (player.secondary || 'faca') : player.current === player.secondary ? 'faca' : player.primary));
   hold('nadeBtn', () => throwNade('he'));
   hold('smokeBtn', () => throwNade('smoke'));
   hold('flashBtn', () => throwNade('flash'));
@@ -3811,7 +4153,7 @@ function updateShotFx(dt) {
 const raycaster = new THREE.Raycaster();
 const shells = [];
 function startReload() {
-  if (!player.alive || !player.joined) return;
+  if (!player.alive || !player.joined || player.current === 'faca') return;
   const w = WEAPONS[player.current], a = player.ammo[player.current];
   const now = performance.now();
   if (now < player.reloadingUntil || a.mag >= w.mag) return; // reserva infinita: sempre recarrega
@@ -3834,6 +4176,7 @@ function tryShoot(now) {
   if (now < player.reloadingUntil) return;
   if (now < player.drawUntil - 120) return; // ainda sacando a arma
   player.lastShot = now;
+  if (player.current === 'faca') { knifeSwing(now); return; }
   if (a.mag <= 0) {
     AudioSys.dryFire();
     startReload(); // recarrega sozinho da reserva infinita
@@ -3909,12 +4252,67 @@ function tryShoot(now) {
   }
   updateHUD();
 }
+function knifeSwing(now) {
+  player.firing = false;
+  player.recoil = Math.min(.11, player.recoil + .05);
+  AudioSys.burst({ dur: .14, freq: 3200, slideTo: 900, type: 'bandpass', gain: .3 }); // corte no ar
+  send({ t: 'shot', weapon: 'faca' });
+  const dir = new THREE.Vector3(0, 0, -1)
+    .applyEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+  raycaster.set(new THREE.Vector3(player.pos.x, player.pos.y + 1.62, player.pos.z), dir);
+  raycaster.far = 2.7;
+  const targets = [];
+  for (const [id, r] of remotes) {
+    if (!r.data.alive || r.data.team === player.team) continue;
+    r.soldier.root.traverse((o) => { if (o.isMesh) { o.userData.hitId = id; targets.push(o); } });
+  }
+  const hits = raycaster.intersectObjects(targets, false);
+  if (hits.length) {
+    const headshot = hits[0].point.y > 1.42;
+    send({ t: 'hit', targetId: hits[0].object.userData.hitId,
+      dmg: Math.round(WEAPONS.faca.dmg * (headshot ? WEAPONS.faca.headMul : 1)),
+      headshot, weapon: 'faca' });
+    AudioSys.hit(headshot);
+    const hm = $('hitmarker');
+    hm.style.opacity = 1; hm.style.color = headshot ? '#ff5252' : '#ffffff';
+    clearTimeout(tryShoot._hm);
+    tryShoot._hm = setTimeout(() => { hm.style.opacity = 0; }, 150);
+  }
+}
 const nadesFx = [];
 const NADE_CONF = {
   he:    { label: 'Granada HE', color: 0x37474f, fuse: 1.55 },
   smoke: { label: 'Granada de fumaça', color: 0x78909c, fuse: 1.1 },
   flash: { label: 'Granada de luz', color: 0xb0bec5, fuse: 1.25 },
 };
+/* Granada detalhada: corpo segmentado, tampa, alavanca e argola do
+ * pino — cores proprias por tipo (HE verde, fumaca cinza, flash clara). */
+function buildGrenadeMesh(kind) {
+  const conf = { he: 0x4a5d3a, smoke: 0x78909c, flash: 0xb8c4cc }[kind] || 0x4a5d3a;
+  const body = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: conf, roughness: .48, metalness: .45 });
+  const core = new THREE.Mesh(new THREE.SphereGeometry(.085, 18, 14), mat);
+  core.scale.y = 1.18; body.add(core);
+  for (let i = -1; i <= 1; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.082 - Math.abs(i) * .012, .008, 6, 20), gunDark);
+    ring.rotation.x = Math.PI / 2; ring.position.y = i * .045; body.add(ring);
+  }
+  for (let i = 0; i < 6; i++) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(.084, .006, 6, 20), gunDark);
+    rib.rotation.y = i * Math.PI / 6; rib.scale.y = 1.18; body.add(rib);
+  }
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(.032, .04, .045, 12), gunMetal);
+  cap.position.y = .115; body.add(cap);
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(.016, .11, .03), gunSteel);
+  lever.position.set(.045, .07, 0); lever.rotation.z = -.28; body.add(lever);
+  const pin = new THREE.Mesh(new THREE.TorusGeometry(.028, .005, 6, 16), gunSteel);
+  pin.position.set(-.05, .12, 0); pin.rotation.y = Math.PI / 2; body.add(pin);
+  const stripe = new THREE.Mesh(new THREE.TorusGeometry(.086, .01, 6, 22),
+    new THREE.MeshStandardMaterial({ color: kind === 'he' ? 0xd8b13a : kind === 'smoke' ? 0x42a5f5 : 0xff7043,
+      roughness: .5, emissive: kind === 'flash' ? 0x662200 : 0x000000, emissiveIntensity: .5 }));
+  stripe.rotation.x = Math.PI / 2; stripe.position.y = .062; body.add(stripe);
+  return body;
+}
 function throwNade(kind = 'he') {
   if (!NADE_CONF[kind]) kind = 'he';
   if (!player.joined || !player.alive) return;
@@ -3925,8 +4323,7 @@ function throwNade(kind = 'he') {
   AudioSys.throwNade();
   player.grenades[kind]--;
   const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(.09, 10, 8),
-    new THREE.MeshStandardMaterial({ color: NADE_CONF[kind].color, roughness: .5, metalness: .5 }));
+  const mesh = buildGrenadeMesh(kind);
   mesh.position.set(player.pos.x, player.pos.y + 1.5, player.pos.z);
   scene.add(mesh);
   nadesFx.push({
@@ -4222,7 +4619,7 @@ function updatePlayer(dt, now) {
     vg.portraitOffset.y * gunLayout.portrait * (1 - adsBlend) + drawY, 0);
   const recoilSide = (player.shotCount % 2 ? 1 : -1) * player.recoil * .35;
   gunRig.rotation.x = player.recoil * 2.1 + drawRx + adsBlend * .035;
-  gunRig.rotation.y = player.swayX * 1.4;
+  gunRig.rotation.y = .1 * (1 - adsBlend) + player.swayX * 1.4; // ângulo de FPS: mostra o lado direito da arma e a luva
   gunRig.rotation.z = (keys.moving ? Math.sin(player.bobPhase) * .016 * bobAmp : 0)
     + recoilSide + drawRz + adsBlend * .055; // inclinação leve ao mirar
   // recarga completa em fases: pente sai, mão busca, pente entra, ferrolho
@@ -4313,12 +4710,14 @@ function updateRemotes(dt, now) {
       continue;
     }
     if (s.staticWrap && r.data.alive) {
-      // animação procedural do soldado estático: balanço, inclinação e respiração
-      s.phase += dt * (running ? 11 : 2.2);
-      const bob = running ? Math.abs(Math.sin(s.phase)) * .07 : Math.sin(s.phase) * .012;
-      s.staticWrap.position.y = bob;
-      s.staticWrap.rotation.z = running ? Math.sin(s.phase) * .055 : Math.sin(s.phase * .5) * .012;
-      s.staticWrap.rotation.x = running ? .14 + Math.sin(s.phase * 2) * .02 : .02;
+      // animacao procedural: passo com balanco lateral, inclinacao de
+      // corrida, respiracao parado e leve agachada ao mirar devagar
+      s.phase += dt * (running ? (speed > 5.5 ? 12.5 : 9.5) : 2.2);
+      const bob = running ? Math.abs(Math.sin(s.phase)) * .075 : Math.sin(s.phase) * .012;
+      s.staticWrap.position.y = bob - (running ? 0 : .015);
+      s.staticWrap.rotation.z = running ? Math.sin(s.phase) * .06 : Math.sin(s.phase * .5) * .012;
+      s.staticWrap.rotation.x = running ? .15 + Math.sin(s.phase * 2) * .025 : .03 + Math.sin(s.phase) * .008;
+      s.staticWrap.rotation.y = running ? Math.sin(s.phase) * .07 : 0;
       if (s.rifleWrap) {
         s.rifleWrap.position.y = 1.08 + bob * .8;
         s.rifleWrap.rotation.z = running ? Math.sin(s.phase) * .05 : 0;
@@ -4364,6 +4763,7 @@ function updateRemotes(dt, now) {
     n.t += dt;
     n.v.y -= 13 * dt;
     n.mesh.position.addScaledVector(n.v, dt);
+    n.mesh.rotation.x += dt * 9; n.mesh.rotation.z += dt * 6; // granada girando no voo
     if (n.mesh.position.y < .1) { n.mesh.position.y = .1; n.v.y *= -.35; n.v.x *= .6; n.v.z *= .6; }
     if (n.t > (n.fuse || 1.55)) {
       send({ t: 'nade', kind: n.kind || 'he', x: +n.mesh.position.x.toFixed(2), z: +n.mesh.position.z.toFixed(2) });
@@ -4445,15 +4845,31 @@ try {
 } catch (e) {}
 const SKIN_LABEL = { camo: 'Camuflado', swat: 'SWAT', desert: 'Deserto', specops: 'Op. Especiais', morador: 'Morador', motoqueiro: 'Motoqueiro', policial: 'Policial' };
 function paintSkinPick() {
+  if (!itemUnlocked('chars', player.skin)) player.skin = 'camo'; // salvo antigo/travado
   applyArmSkin(player.skin); // manga/luva em 1ª pessoa acompanham o soldado
-  for (const b of document.querySelectorAll('#skinGrid button'))
+  for (const b of document.querySelectorAll('#skinGrid button')) {
     b.classList.toggle('sel', b.dataset.skin === player.skin);
+    const unlocked = itemUnlocked('chars', b.dataset.skin);
+    b.classList.toggle('locked', !unlocked);
+    const small = b.querySelector('small');
+    if (small) small.textContent = unlocked
+      ? (SHOP_ITEMS.chars[b.dataset.skin].price === 0 ? 'Grátis' : 'Seu')
+      : SHOP_ITEMS.chars[b.dataset.skin].price + ' moedas · Loja';
+  }
   const el = $('pcSkin');
   if (el) el.textContent = SKIN_LABEL[player.skin] || player.skin;
 }
 for (const b of document.querySelectorAll('#skinGrid button')) {
   b.addEventListener('click', () => {
+    if (!itemUnlocked('chars', b.dataset.skin)) {
+      shopSel.chars = b.dataset.skin;
+      toast(SHOP_ITEMS.chars[b.dataset.skin].label + ' custa ' + SHOP_ITEMS.chars[b.dataset.skin].price +
+        ' moedas Strike' + (ACCOUNT.username ? '' : ' — precisa de conta grátis') + '. Abri a Loja p/ você.');
+      openShop('chars');
+      return;
+    }
     player.skin = b.dataset.skin;
+    if (ACCOUNT.username) equipItem('chars', player.skin).then(() => syncFromProfile()).catch(() => {});
     try { localStorage.setItem('sp-skin', player.skin); } catch (e) {}
     paintSkinPick();
     AudioSys.unlock(); AudioSys.ui();
@@ -4649,6 +5065,300 @@ paintAccount();
   btn.addEventListener('pointercancel', () => showScoreboard(false));
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
+/* ================= Loja do lobby + Inventário =================
+ * Catálogo espelhado p/ exibição; preço/saldo/desbloqueio quem valida
+ * é o servidor (/api/buy, /api/equip). Moeda só do jogo, sem dinheiro
+ * real. Convidado: itens grátis + aviso de que compra exige conta. */
+const SHOP_ITEMS = {
+  chars: {
+    camo:       { label: 'Camuflado', price: 0, desc: 'Soldado clássico de camuflagem verde, capacete e colete. Grátis para todos.', grad: 'linear-gradient(135deg,#556b2f,#2f3d1e)' },
+    morador:    { label: 'Morador', price: 0, desc: 'Boné virado, óculos escuros e camiseta colorida: cria da favela. Grátis para todos.', grad: 'linear-gradient(135deg,#e8a13a,#b3541e)' },
+    desert:     { label: 'Deserto', price: 400, desc: 'Uniforme areia de operação no deserto, colete leve e capacete claro.', grad: 'linear-gradient(135deg,#d9b878,#9a7a44)' },
+    policial:   { label: 'Policial', price: 600, desc: 'Uniforme azul com quepe e distintivo dourado genérico, sem brasão real.', grad: 'linear-gradient(135deg,#2c5f9e,#16283f)' },
+    swat:       { label: 'SWAT', price: 800, desc: 'Equipe tática policial: capacete, colete pesado e animação completa.', grad: 'linear-gradient(135deg,#3d4c5c,#141a21)' },
+    motoqueiro: { label: 'Motoqueiro', price: 1000, desc: 'Capacete fechado com viseira escura e faixa refletiva laranja.', grad: 'linear-gradient(135deg,#4a3a34,#1c1512)' },
+    specops:    { label: 'Op. Especiais', price: 1500, desc: 'Operador mascarado de preto com máscara genérica de caveira. O mais raro da loja.', grad: 'linear-gradient(135deg,#3a3f45,#0c0e10)' },
+  },
+  skins: {
+    padrao:  { label: 'Padrão', price: 0, level: 1, desc: 'Acabamento de fábrica: metal fosco e polímero com desgaste de uso.', grad: 'linear-gradient(135deg,#4a5058,#22262b)' },
+    deserto: { label: 'Deserto', price: 500, level: 2, desc: 'Camuflagem areia pintada à mão sobre a arma inteira.', grad: 'linear-gradient(135deg,#d9b878,#8a6a38)' },
+    neon:    { label: 'Neon', price: 900, level: 3, desc: 'Circuito ciano brilhando sobre metal escuro, estilo futurista.', grad: 'linear-gradient(135deg,#0d2b33,#00b8d4)' },
+    ouro:    { label: 'Ouro', price: 1600, level: 5, desc: 'Banho dourado escovado com reflexo controlado. Ostentação pura.', grad: 'linear-gradient(135deg,#ffe082,#b8860b)' },
+    lava:    { label: 'Lava', price: 2500, level: 7, desc: 'Basalto preto rachado com lava laranja acesa nas fendas.', grad: 'linear-gradient(135deg,#2b1410,#e64a00)' },
+  },
+  weapons: {
+    m4:     { label: 'M4A1', price: 0, desc: 'Fuzil automático equilibrado. Arma principal padrão de todo soldado.', stats: 'Dano médio · cadência alta · alcance longo', grad: 'linear-gradient(135deg,#3d454e,#191d21)' },
+    awp:    { label: 'AWP Sniper', price: 2500, desc: 'Um tiro, um abate. Equipada, você já entra na partida com ela; sem ela, compra na loja da partida.', stats: 'Dano altíssimo · cadência baixa · alcance extremo', grad: 'linear-gradient(135deg,#2e4038,#101a14)' },
+    deagle: { label: 'Desert Eagle', price: 900, desc: 'Pistola pesada de dano alto. Equipada, entra como sua arma secundária.', stats: 'Dano alto · cadência média · alcance médio', grad: 'linear-gradient(135deg,#6b5a44,#2c2418)' },
+    faca:   { label: 'Faca Tática', price: 0, desc: 'Corpo a corpo silencioso na tecla 3. De perto, derruba rápido.', stats: 'Dano alto de perto · cadência média · alcance corpo a corpo', grad: 'linear-gradient(135deg,#9aa6b0,#3a424a)' },
+    granadas: { label: 'Granadas', price: null, desc: 'HE, fumaça e flash: você entra com 1 de cada e compra mais na loja dentro da partida (tecla B).', stats: 'HE explode · fumaça bloqueia visão · flash cega', grad: 'linear-gradient(135deg,#4a5d3a,#20291a)' },
+  },
+};
+function ownedList(cat) {
+  const prof = ACCOUNT.profile;
+  if (prof && prof.owned && Array.isArray(prof.owned[cat])) return prof.owned[cat];
+  return Object.keys(SHOP_ITEMS[cat]).filter(k => SHOP_ITEMS[cat][k].price === 0);
+}
+function itemUnlocked(cat, item) {
+  if (cat === 'skins')
+    return ownedList('skins').includes(item) || myLevel() >= (SHOP_ITEMS.skins[item].level || 1);
+  return ownedList(cat).includes(item);
+}
+function equippedOf() {
+  const prof = ACCOUNT.profile;
+  if (prof && prof.equipped) return prof.equipped;
+  return { char: player.skin, wskin: player.wskin, primary: 'm4', secondary: null };
+}
+function paintCoins() {
+  const coins = ACCOUNT.profile ? ACCOUNT.profile.coins : null;
+  const text = ACCOUNT.username
+    ? (coins === null || coins === undefined ? 'Moedas Strike: carregando...' : coins + ' moedas Strike')
+    : 'Convidado: itens grátis liberados · cria uma conta p/ ganhar moedas e comprar';
+  const line = $('coinLine'); if (line) line.textContent = text;
+  const sc = $('shopCoins'); if (sc) sc.textContent = ACCOUNT.username ? (coins || 0) + ' moedas' : 'sem conta';
+  const ic = $('invCoins'); if (ic) ic.textContent = ACCOUNT.username ? (coins || 0) + ' moedas' : 'sem conta';
+}
+function syncFromProfile() {
+  const prof = ACCOUNT.profile;
+  if (!prof || !prof.equipped) { paintCoins(); return; }
+  player.skin = prof.equipped.char || player.skin;
+  player.wskin = prof.equipped.wskin || player.wskin;
+  try { localStorage.setItem('sp-skin', player.skin); localStorage.setItem('sp-wskin', player.wskin); } catch (e) {}
+  applyWeaponSkin(player.wskin);
+  try { paintSkinPick(); paintWskinPick(); } catch (e) {}
+  paintCoins();
+  if (!$('lobbyShop').classList.contains('hidden')) renderShop();
+  if (!$('inventory').classList.contains('hidden')) renderInventory();
+}
+/* Prévia de verdade: renderiza o personagem/arma 3D do jogo num alvo
+ * fora da tela e copia p/ o canvas da loja (sem segundo contexto WebGL). */
+let _previewRT = null, _previewObj = null;
+function renderPreview(canvasEl, obj, camPos, lookY, rotY) {
+  try {
+    if (!_previewRT) {
+      _previewRT = new THREE.WebGLRenderTarget(300, 340);
+      _previewRT.texture.colorSpace = THREE.SRGBColorSpace;
+    }
+    if (_previewObj) _previewObj.traverse((o) => { if (o.geometry && o.userData.ownGeo) o.geometry.dispose(); });
+    _previewObj = obj;
+    const sc = new THREE.Scene();
+    sc.background = new THREE.Color(0x2c4258);
+    sc.add(new THREE.HemisphereLight(0xffe0b8, 0x33404c, 1.15));
+    const sun = new THREE.DirectionalLight(0xffc98a, 2.2);
+    sun.position.set(2.5, 4, 3); sc.add(sun);
+    const rim = new THREE.DirectionalLight(0x9fd4ff, .9);
+    rim.position.set(-3, 2, -2); sc.add(rim);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(1.6, 28),
+      new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 1 }));
+    floor.rotation.x = -Math.PI / 2; floor.userData.ownGeo = true; sc.add(floor);
+    obj.rotation.y = rotY || 0;
+    sc.add(obj);
+    const cam = new THREE.PerspectiveCamera(38, 300 / 340, .05, 30);
+    cam.position.set(camPos[0], camPos[1], camPos[2]);
+    cam.lookAt(0, lookY, 0);
+    const prevRT = renderer.getRenderTarget();
+    renderer.setRenderTarget(_previewRT);
+    renderer.render(sc, cam);
+    const buf = new Uint8Array(300 * 340 * 4);
+    renderer.readRenderTargetPixels(_previewRT, 0, 0, 300, 340, buf);
+    renderer.setRenderTarget(prevRT);
+    const ctx = canvasEl.getContext('2d');
+    const img = ctx.createImageData(300, 340);
+    for (let y = 0; y < 340; y++) { // WebGL lê de baixo p/ cima: vira
+      const src = (339 - y) * 300 * 4;
+      img.data.set(buf.subarray(src, src + 300 * 4), y * 300 * 4);
+    }
+    ctx.putImageData(img, 0, 0);
+  } catch (e) { /* sem WebGL p/ prévia: fica o fundo em gradiente */ }
+}
+function previewChar(canvasEl, kind) {
+  const soldier = buildSoldier('alpha', '', kind);
+  soldier.nameSp.visible = false; soldier.ring.visible = false;
+  soldier.root.traverse((o) => { if (o.geometry) o.userData.ownGeo = true; });
+  try { attachSoldierModel(soldier); } catch (e) {}
+  renderPreview(canvasEl, soldier.root, [0, 1.45, 3.6], .95, .55);
+}
+function previewWeapon(canvasEl, kind, skinKind) {
+  const srcKind = viewGuns[kind] ? kind : 'm4';
+  const prevSkin = player.wskin;
+  if (skinKind) applyWeaponSkin(skinKind);
+  const clone = viewGuns[srcKind].group.clone(true);
+  clone.traverse((o) => { if (o.material && o.material.transparent && o.material.opacity === 0) o.visible = false; });
+  clone.position.set(0, srcKind === 'faca' ? .55 : .62, 0);
+  clone.scale.setScalar(srcKind === 'awp' ? 1.15 : srcKind === 'deagle' ? 1.9 : srcKind === 'faca' ? 2.1 : 1.35);
+  renderPreview(canvasEl, clone, [.55, .95, 1.25], .55, .85);
+  if (skinKind && skinKind !== prevSkin) applyWeaponSkin(prevSkin);
+}
+let shopTab = 'chars', shopSel = { chars: 'camo', skins: 'padrao', weapons: 'm4' };
+function shopItemState(cat, item) {
+  const conf = SHOP_ITEMS[cat][item], eq = equippedOf();
+  const equipped = (cat === 'chars' && eq.char === item) ||
+    (cat === 'skins' && eq.wskin === item) ||
+    (cat === 'weapons' && (eq.primary === item || eq.secondary === item || item === 'faca'));
+  if (conf.price === null) return { text: 'Na loja da partida (B)', cls: 'owned', equipped: false, action: null };
+  if (equipped) return { text: 'EQUIPADO', cls: 'owned', equipped: true, action: null };
+  if (itemUnlocked(cat, item)) {
+    const byLevel = cat === 'skins' && !ownedList('skins').includes(item);
+    return { text: byLevel ? 'Desbloqueado por nível' : 'Seu — toque p/ equipar', cls: 'owned', equipped: false, action: 'equip' };
+  }
+  if (!ACCOUNT.username) return { text: conf.price + ' moedas · precisa de conta', cls: 'locked', equipped: false, action: 'guest' };
+  const coins = ACCOUNT.profile ? ACCOUNT.profile.coins || 0 : 0;
+  return { text: conf.price + ' moedas' + (coins < conf.price ? ' · faltam ' + (conf.price - coins) : ''),
+    cls: coins < conf.price ? 'locked' : '', equipped: false, action: 'buy' };
+}
+function renderShop() {
+  paintCoins();
+  for (const b of document.querySelectorAll('[data-shop-tab]'))
+    b.classList.toggle('sel', b.dataset.shopTab === shopTab);
+  const grid = $('shopGrid');
+  grid.innerHTML = '';
+  for (const item of Object.keys(SHOP_ITEMS[shopTab])) {
+    const conf = SHOP_ITEMS[shopTab][item], st = shopItemState(shopTab, item);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'shopItem' + (shopSel[shopTab] === item ? ' sel' : '') + (st.equipped ? ' equipped' : '');
+    btn.innerHTML = '<span class="swatch" style="background:' + conf.grad + '">' +
+      (shopTab === 'chars' ? 'PERSONAGEM' : shopTab === 'skins' ? 'SKIN' : 'ARMA') + '</span>' +
+      '<b>' + conf.label + '</b><small>' + (conf.stats || conf.desc) + '</small>' +
+      '<span class="price ' + st.cls + '">' + st.text + '</span>';
+    btn.addEventListener('click', () => { shopSel[shopTab] = item; AudioSys.unlock(); AudioSys.ui(); renderShop(); });
+    grid.appendChild(btn);
+  }
+  const item = shopSel[shopTab], conf = SHOP_ITEMS[shopTab][item], st = shopItemState(shopTab, item);
+  $('shopPreviewName').textContent = conf.label;
+  $('shopPreviewDesc').textContent = conf.desc + (conf.stats ? ' ' + conf.stats + '.' : '') +
+    (shopTab === 'skins' && conf.level > 1 ? ' Desbloqueia no nível ' + conf.level + ' ou comprando com moedas.' : '');
+  $('shopPreviewState').textContent = st.text;
+  const act = $('shopPreviewAction');
+  act.textContent = st.action === 'buy' ? 'COMPRAR — ' + conf.price + ' MOEDAS'
+    : st.action === 'equip' ? 'EQUIPAR'
+    : st.action === 'guest' ? 'CRIAR CONTA GRÁTIS'
+    : st.equipped ? 'JÁ EQUIPADO' : 'LOJA DA PARTIDA (B)';
+  act.disabled = !st.action;
+  act.style.opacity = st.action ? 1 : .55;
+  if (shopTab === 'chars') previewChar($('shopPreviewCanvas'), item);
+  else if (shopTab === 'skins') previewWeapon($('shopPreviewCanvas'), 'm4', item);
+  else previewWeapon($('shopPreviewCanvas'), item === 'granadas' ? 'm4' : item, player.wskin);
+}
+async function shopAction() {
+  const cat = shopTab, item = shopSel[cat], st = shopItemState(cat, item);
+  const status = $('shopStatus');
+  if (!st.action) return;
+  if (st.action === 'guest') {
+    $('lobbyShop').classList.add('hidden');
+    paintAccount(); $('account').classList.remove('hidden');
+    toast('Cria uma conta grátis p/ ganhar moedas e comprar na loja.');
+    return;
+  }
+  status.textContent = st.action === 'buy' ? 'Comprando...' : 'Equipando...';
+  try {
+    if (st.action === 'buy') {
+      const data = await accountRequest('/api/buy', { token: ACCOUNT.token, item: cat + ':' + item });
+      ACCOUNT.profile = data.profile;
+      status.textContent = 'Comprado! ' + SHOP_ITEMS[cat][item].label + ' é seu.';
+      AudioSys.buy();
+    }
+    await equipItem(cat, item, status);
+    syncFromProfile();
+    renderShop();
+  } catch (err) { status.textContent = err.message; }
+}
+async function equipItem(cat, item, statusEl) {
+  if (cat === 'weapons' && item === 'faca') return; // faca: sempre no slot 3
+  if (!ACCOUNT.username) { // convidado equipa o grátis localmente
+    if (cat === 'chars') { player.skin = item; paintSkinPick(); }
+    if (cat === 'skins') { player.wskin = item; applyWeaponSkin(item); paintWskinPick(); }
+    return;
+  }
+  const slot = cat === 'chars' ? 'char' : cat === 'skins' ? 'wskin'
+    : item === 'awp' || item === 'm4' ? 'primary' : 'secondary';
+  const data = await accountRequest('/api/equip', { token: ACCOUNT.token, slot, value: item });
+  ACCOUNT.profile = data.profile;
+  if (statusEl) statusEl.textContent = SHOP_ITEMS[cat][item].label + ' equipado para a partida.';
+}
+function openShop(tab) {
+  if (tab) shopTab = tab;
+  shopSel.chars = equippedOf().char; shopSel.skins = equippedOf().wskin;
+  $('shopStatus').textContent = ACCOUNT.username ? ''
+    : 'Você está como convidado: itens grátis liberados. Compras e moedas precisam de conta grátis.';
+  $('lobbyShop').classList.remove('hidden');
+  renderShop();
+}
+function invChip(cat, item) {
+  const conf = SHOP_ITEMS[cat][item], st = shopItemState(cat, item);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'invChip' + (st.equipped ? ' equipped' : '') + (itemUnlocked(cat, item) ? '' : ' locked');
+  btn.innerHTML = conf.label + '<small>' + st.text + '</small>';
+  btn.addEventListener('click', async () => {
+    AudioSys.unlock(); AudioSys.ui();
+    $('invPreviewName').textContent = conf.label;
+    $('invPreviewDesc').textContent = conf.desc + (conf.stats ? ' ' + conf.stats + '.' : '');
+    $('invPreviewState').textContent = st.text;
+    if (cat === 'chars') previewChar($('invPreviewCanvas'), item);
+    else previewWeapon($('invPreviewCanvas'), cat === 'skins' ? 'm4' : (item === 'granadas' ? 'm4' : item),
+      cat === 'skins' ? item : player.wskin);
+    if (!itemUnlocked(cat, item)) {
+      $('invStatus').textContent = ACCOUNT.username
+        ? 'Ainda não é seu — compra na Loja com moedas Strike.'
+        : 'Item pago: cria uma conta grátis e ganha moedas jogando.';
+      return;
+    }
+    try {
+      await equipItem(cat, item, $('invStatus'));
+      syncFromProfile();
+      renderInventory(false);
+    } catch (err) { $('invStatus').textContent = err.message; }
+  });
+  return btn;
+}
+function renderInventory(preview = true) {
+  paintCoins();
+  $('invNote').textContent = ACCOUNT.username
+    ? 'O equipado entra com você na partida e aparece para os outros jogadores. Saldo e itens ficam salvos na conta (o servidor grátis pode resetar numa atualização).'
+    : 'Convidado: você tem os itens grátis. Cria uma conta grátis p/ ganhar moedas, comprar e salvar o inventário.';
+  const body = $('invBody');
+  body.innerHTML = '';
+  const sections = [
+    ['chars', 'PERSONAGEM EQUIPADO'], ['skins', 'SKIN DA ARMA'],
+    ['weapons', 'ARMAS (principal · secundária · faca na tecla 3)'],
+  ];
+  for (const [cat, title] of sections) {
+    const sec = document.createElement('div');
+    sec.className = 'invSection';
+    sec.innerHTML = '<h3>' + title + '</h3>';
+    const row = document.createElement('div');
+    row.className = 'invRow';
+    for (const item of Object.keys(SHOP_ITEMS[cat])) row.appendChild(invChip(cat, item));
+    sec.appendChild(row);
+    body.appendChild(sec);
+  }
+  const sec = document.createElement('div');
+  sec.className = 'invSection';
+  sec.innerHTML = '<h3>GRANADAS NA PARTIDA</h3><div class="invRow">' +
+    '<span class="invChip equipped">HE ×' + player.grenades.he + '<small>tecla G</small></span>' +
+    '<span class="invChip equipped">Fumaça ×' + player.grenades.smoke + '<small>tecla H</small></span>' +
+    '<span class="invChip equipped">Flash ×' + player.grenades.flash + '<small>tecla F</small></span></div>' +
+    '<p class="shopNote">Você entra com 1 de cada; mais granadas na loja dentro da partida (tecla B).</p>';
+  body.appendChild(sec);
+  if (preview) {
+    const eq = equippedOf();
+    $('invPreviewName').textContent = SHOP_ITEMS.chars[eq.char].label;
+    $('invPreviewDesc').textContent = 'Personagem equipado · skin ' + SHOP_ITEMS.skins[eq.wskin].label +
+      ' · principal ' + SHOP_ITEMS.weapons[eq.primary].label +
+      ' · secundária ' + (eq.secondary ? SHOP_ITEMS.weapons[eq.secondary].label : 'nenhuma') + ' · faca na tecla 3.';
+    $('invPreviewState').textContent = ACCOUNT.username ? 'Salvo na sua conta' : 'Convidado: só itens grátis';
+    previewChar($('invPreviewCanvas'), eq.char);
+  }
+}
+for (const b of document.querySelectorAll('[data-shop-tab]'))
+  b.addEventListener('click', () => { shopTab = b.dataset.shopTab; AudioSys.unlock(); AudioSys.ui(); renderShop(); });
+$('lobbyShopBtn').addEventListener('click', () => { AudioSys.unlock(); AudioSys.ui(); openShop('chars'); });
+$('inventoryBtn').addEventListener('click', () => { AudioSys.unlock(); AudioSys.ui(); $('inventory').classList.remove('hidden'); renderInventory(); });
+$('lobbyShopClose').addEventListener('click', () => $('lobbyShop').classList.add('hidden'));
+$('inventoryClose').addEventListener('click', () => $('inventory').classList.add('hidden'));
+$('shopPreviewAction').addEventListener('click', shopAction);
+
 /* ================= Modo, skin da M4, ranking, ajuda, chat ================= */
 try {
   const savedMode = localStorage.getItem('sp-mode');
@@ -4677,20 +5387,20 @@ for (const b of document.querySelectorAll('#modeGrid button')) {
 function myLevel() { return ACCOUNT.profile ? ACCOUNT.profile.level : 1; }
 function paintWskinPick() {
   const level = myLevel();
-  if ((WEAPON_SKIN_CONF[player.wskin] || {}).level > level) player.wskin = 'padrao';
+  if (!itemUnlocked('skins', player.wskin)) player.wskin = 'padrao';
   for (const b of document.querySelectorAll('#wskinGrid button')) {
     const conf = WEAPON_SKIN_CONF[b.dataset.wskin];
-    const locked = !conf || conf.level > level;
+    const locked = !conf || !itemUnlocked('skins', b.dataset.wskin);
     b.classList.toggle('sel', b.dataset.wskin === player.wskin);
     b.classList.toggle('locked', locked);
     const small = b.querySelector('small');
     if (small && conf) small.textContent = locked
-      ? 'Nível ' + conf.level + ' (você: ' + level + ')'
-      : 'Nível ' + conf.level + ' · liberada';
+      ? 'Nível ' + conf.level + ' ou ' + SHOP_ITEMS.skins[b.dataset.wskin].price + ' moedas'
+      : 'Liberada · equipar';
   }
   const hint = $('wskinHint');
   if (hint) hint.textContent = ACCOUNT.username
-    ? '(você é nível ' + level + ')'
+    ? '(você é nível ' + level + ' · ' + (ACCOUNT.profile ? ACCOUNT.profile.coins || 0 : 0) + ' moedas)'
     : '(convidado usa a Padrão; conta desbloqueia por nível)';
   applyWeaponSkin(player.wskin);
 }
@@ -4698,12 +5408,15 @@ for (const b of document.querySelectorAll('#wskinGrid button')) {
   b.addEventListener('click', () => {
     const conf = WEAPON_SKIN_CONF[b.dataset.wskin];
     if (!conf) return;
-    if (conf.level > myLevel()) {
-      toast('Skin ' + conf.label + ' desbloqueia no nível ' + conf.level +
-        (ACCOUNT.username ? ' — joga e ganha XP!' : ' — cria uma conta e sobe de nível!'));
+    if (!itemUnlocked('skins', b.dataset.wskin)) {
+      shopSel.skins = b.dataset.wskin;
+      toast('Skin ' + conf.label + ': nível ' + conf.level + ' ou ' +
+        SHOP_ITEMS.skins[b.dataset.wskin].price + ' moedas na Loja.');
+      openShop('skins');
       return;
     }
     player.wskin = b.dataset.wskin;
+    if (ACCOUNT.username) equipItem('skins', player.wskin).then(() => syncFromProfile()).catch(() => {});
     try { localStorage.setItem('sp-wskin', player.wskin); } catch (e) {}
     paintWskinPick();
     AudioSys.unlock(); AudioSys.ui();
@@ -4753,8 +5466,10 @@ paintModePick();
 paintWskinPick();
 fetchRanking();
 
+
 /* ================= Login / convidado + Lobby ================= */
 function enterLobby() {
+  if (LoadScreen.mode === 'match') LoadScreen.hide();
   inLobby = true;
   $('authGate').classList.add('hidden');
   $('menu').classList.remove('hidden');
