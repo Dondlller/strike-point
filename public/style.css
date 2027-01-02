@@ -329,3 +329,8 @@ button.big.guest{background:linear-gradient(180deg,#66bb6a,#2e7d32);color:#fff;b
   #joyBase{width:108px;height:108px;bottom:78px}
   #fireBtn{width:84px;height:84px;bottom:78px}
 }
+
+/* rodada críticas do grupo: confiança + orientação */
+.trustLine{margin:2px 0 10px;font-size:13px;line-height:1.35;color:#ffd9a0}
+#rotateHint{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:60;max-width:min(92vw,420px);padding:9px 13px;border-radius:10px;background:rgba(10,14,22,.82);color:#fff;font-size:13px;line-height:1.35;text-align:center;pointer-events:none}
+#ammoMag{transition:color .15s}
