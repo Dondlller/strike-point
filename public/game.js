@@ -161,6 +161,7 @@ const renderer = new THREE.WebGLRenderer({
   canvas, antialias: !isTouch, powerPreference: 'high-performance',
   stencil: false, depth: true,
 });
+renderer.setClearColor(0xe08a5a, 1); // reserva de pôr do sol: fundo nunca preto chapado
 /* Qualidade adaptativa: começa no teto do aparelho e desce degraus de
    resolução/sombra se o FPS cair, p/ rodar liso no iPhone e bonito no PC. */
 /* PC é a prioridade gráfica: Automático já nasce alto no PC (resolução
@@ -241,7 +242,7 @@ const MAX_ANISO = Math.min(isTouch ? 8 : 16, renderer.capabilities.getMaxAnisotr
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xe8a878, 58, 225);
 const baseFov = () => clamp(SETTINGS.fov || (isTouch ? 75 : 82), 70, 100); // FOV configurável nas Configurações
-const camera = new THREE.PerspectiveCamera(baseFov(), innerWidth / innerHeight, 0.05, 320);
+const camera = new THREE.PerspectiveCamera(baseFov(), innerWidth / innerHeight, 0.05, 900); // far com folga: céu (raio 320) e sol nunca cortam virando cúpula preta
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
