@@ -17,7 +17,7 @@ function saveSettings() {
 /* ================= Renderer / cena ================= */
 const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({
-  canvas, antialias: true, powerPreference: 'high-performance',
+  canvas, antialias: !isTouch, powerPreference: 'high-performance',
   stencil: false, depth: true,
 });
 /* Qualidade adaptativa: começa no teto do aparelho e desce degraus de
@@ -26,11 +26,11 @@ const renderer = new THREE.WebGLRenderer({
    cheia, sombra 3072, anisotropia máxima) e leve no celular. O jogador
    pode forçar Alta/Leve no menu; a escolha fica salva no aparelho. */
 const QUALITY_PRESETS = {
-  auto:  isTouch ? { ratios: [1.6, 1.4, 1.2, 1], shadows: [1536, 1280, 1024, 768] }
+  auto:  isTouch ? { ratios: [1.35, 1.15, 1, .85], shadows: [1024, 768, 512, 0] }
                  : { ratios: [2.5, 2, 1.75, 1.5], shadows: [3072, 2560, 2048, 1536] },
-  high:  isTouch ? { ratios: [2, 1.75, 1.5, 1.3], shadows: [2048, 1792, 1536, 1280] }
+  high:  isTouch ? { ratios: [1.75, 1.5, 1.25, 1], shadows: [1536, 1280, 1024, 768] }
                  : { ratios: [3, 2.5, 2, 1.75], shadows: [4096, 3072, 2560, 2048] },
-  light: { ratios: [1.15, 1, 1, 1], shadows: [1024, 896, 768, 640] },
+  light: { ratios: [.95, .85, .8, .75], shadows: [512, 0, 0, 0] },
 };
 const QUALITY = {
   // PC nasce em ALTA (gráfico bonito no máximo viável); se o FPS cair
@@ -54,15 +54,19 @@ function setQualityMode(mode, save = true) {
   applyQuality();
 }
 function qualityTick(frameMs, now) {
-  // média móvel do tempo de frame; desce degrau se travar, sobe se sobrar
-  QUALITY.emaMs = QUALITY.emaMs * .94 + Math.min(frameMs, 80) * .06;
-  if (now - QUALITY.sinceChange < 2600) return;
-  const slowAt = isTouch ? 24 : 21;      // ~42-48 fps sustentado = desce
-  const fastAt = isTouch ? 12.5 : 11;    // folga de sobra = pode subir
+  // Desce RÁPIDO quando trava (crítica: "jogo todo travado") e sobe
+  // devagar só com folga longa, para não ficar oscilando.
+  QUALITY.emaMs = QUALITY.emaMs * .88 + Math.min(frameMs, 80) * .12;
+  const slowAt = isTouch ? 20 : 21;      // abaixo de ~50 fps no celular = desce
+  const fastAt = isTouch ? 12.5 : 11;
   if (QUALITY.emaMs > slowAt && QUALITY.level < 3) {
-    QUALITY.level++; QUALITY.sinceChange = now; QUALITY.goodFor = 0; applyQuality();
+    if (now - QUALITY.sinceChange < 1100) return;
+    QUALITY.level += QUALITY.emaMs > 42 ? 2 : 1; // travando feio: pula 2 degraus
+    QUALITY.level = Math.min(3, QUALITY.level);
+    QUALITY.sinceChange = now; QUALITY.goodFor = 0; applyQuality();
   } else if (QUALITY.emaMs < fastAt && QUALITY.level > 0) {
-    if (++QUALITY.goodFor >= 3) {
+    if (now - QUALITY.sinceChange < 9000) return; // sobe só depois de 9s estável
+    if (++QUALITY.goodFor >= 240) {
       QUALITY.level--; QUALITY.sinceChange = now; QUALITY.goodFor = 0; applyQuality();
     }
   } else QUALITY.goodFor = 0;
@@ -72,9 +76,12 @@ function applyQuality() {
   renderer.setPixelRatio(Math.min(cap, QUALITY.ratios[QUALITY.level]));
   renderer.setSize(innerWidth, innerHeight);
   const s = QUALITY.shadows[QUALITY.level];
-  if (typeof sunLight !== 'undefined' && sunLight.shadow.mapSize.x !== s) {
-    sunLight.shadow.mapSize.set(s, s);
-    if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+  if (typeof sunLight !== 'undefined') {
+    sunLight.castShadow = s > 0; // degrau mais leve: sombra desligada
+    if (s > 0 && sunLight.shadow.mapSize.x !== s) {
+      sunLight.shadow.mapSize.set(s, s);
+      if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+    }
   }
 }
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, QUALITY.ratios[0]));
@@ -83,21 +90,25 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.3;
+renderer.toneMappingExposure = 1.38;
 const MAX_ANISO = Math.min(isTouch ? 8 : 16, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xe8a878, 52, 205);
+scene.fog = new THREE.Fog(0xe8a878, 58, 225);
 const BASE_FOV = isTouch ? 75 : 82; // PC tela larga: campo de visão de FPS de PC
 const camera = new THREE.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, 0.05, 420);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-addEventListener('resize', () => {
+function onViewportChange() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+  applyQuality(); // reaplica resolução/sombra no tamanho novo (deitado dos dois lados)
+  const hint = document.getElementById('rotateHint');
+  if (hint) hint.classList.toggle('hidden', !(isTouch && innerHeight > innerWidth));
+}
+addEventListener('resize', onViewportChange);
+addEventListener('orientationchange', () => setTimeout(onViewportChange, 60));
 
 /* Céu de pôr do sol (gradiente) + sol */
 {
@@ -1459,13 +1470,13 @@ const AudioSys = {
       this.ctx = new AC({ latencyHint: 'interactive' });
       // limitador final: muitos tiros juntos não estouram nem distorcem
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 12;
+      comp.threshold.value = -18; comp.knee.value = 18; comp.ratio.value = 12;
       comp.attack.value = .002; comp.release.value = .18;
       comp.connect(this.ctx.destination);
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : .92 * SETTINGS.volMaster;
+      this.master.gain.value = this.muted ? 0 : .8 * SETTINGS.volMaster;
       this.master.connect(comp);
-      this.sfx = this.ctx.createGain(); this.sfx.gain.value = .95 * SETTINGS.volSfx;
+      this.sfx = this.ctx.createGain(); this.sfx.gain.value = .85 * SETTINGS.volSfx;
       this.sfx.connect(this.master);
       this.amb = this.ctx.createGain(); this.amb.gain.value = .5 * SETTINGS.volSfx;
       this.amb.connect(this.master);
@@ -1481,9 +1492,9 @@ const AudioSys = {
           }
         }
         this.verb = this.ctx.createConvolver(); this.verb.buffer = ir;
-        const verbGain = this.ctx.createGain(); verbGain.gain.value = .5;
+        const verbGain = this.ctx.createGain(); verbGain.gain.value = .26;
         const verbFilter = this.ctx.createBiquadFilter();
-        verbFilter.type = 'lowpass'; verbFilter.frequency.value = 2600;
+        verbFilter.type = 'lowpass'; verbFilter.frequency.value = 1900;
         this.verbIn = this.ctx.createGain(); this.verbIn.gain.value = 1;
         this.verbIn.connect(this.verb); this.verb.connect(verbFilter);
         verbFilter.connect(verbGain); verbGain.connect(this.master);
@@ -1507,8 +1518,8 @@ const AudioSys = {
   applyVolumes() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    if (this.master) this.master.gain.linearRampToValueAtTime(this.muted ? 0 : .92 * SETTINGS.volMaster, t + .05);
-    if (this.sfx) this.sfx.gain.linearRampToValueAtTime(.95 * SETTINGS.volSfx, t + .05);
+    if (this.master) this.master.gain.linearRampToValueAtTime(this.muted ? 0 : .8 * SETTINGS.volMaster, t + .05);
+    if (this.sfx) this.sfx.gain.linearRampToValueAtTime(.85 * SETTINGS.volSfx, t + .05);
     if (this.amb) this.amb.gain.linearRampToValueAtTime(.5 * SETTINGS.volSfx, t + .05);
   },
   setMuted(m) {
@@ -1516,7 +1527,7 @@ const AudioSys = {
     SETTINGS.muted = m; saveSettings();
     if (this.master && this.ctx) {
       this.master.gain.cancelScheduledValues(this.ctx.currentTime);
-      this.master.gain.linearRampToValueAtTime(m ? 0 : .92 * SETTINGS.volMaster, this.ctx.currentTime + .06);
+      this.master.gain.linearRampToValueAtTime(m ? 0 : .8 * SETTINGS.volMaster, this.ctx.currentTime + .06);
     }
     if (!m) this.unlock();
   },
@@ -1588,24 +1599,25 @@ const AudioSys = {
     // atenuação física suave + abafamento com a distância (ar come o agudo)
     const vol = own ? 1 : clamp(1 / (1 + dist * .052), .045, .92);
     const muffle = own ? 1 : clamp(1 - dist / 115, .22, 1);
-    const send = own ? .16 : clamp(.2 + dist / 90, .2, .75);
+    const send = own ? .1 : clamp(.12 + dist / 140, .12, .45);
+    const vary = .92 + Math.random() * .16; // cada tiro soa um pouco diferente
     const P = {
-      m4:     { crack: 3400, body: 1500, bodyTo: 330, thump: 165, dur: .17, gain: .66 },
-      awp:    { crack: 2600, body: 950,  bodyTo: 130, thump: 96,  dur: .58, gain: 1 },
-      deagle: { crack: 3000, body: 1250, bodyTo: 240, thump: 128, dur: .27, gain: .85 },
+      m4:     { crack: 2500, body: 1150, bodyTo: 300, thump: 150, dur: .16, gain: .52 },
+      awp:    { crack: 2000, body: 800,  bodyTo: 120, thump: 90,  dur: .55, gain: .82 },
+      deagle: { crack: 2300, body: 1000, bodyTo: 220, thump: 118, dur: .25, gain: .68 },
     }[weapon] || { crack: 3400, body: 1500, bodyTo: 330, thump: 165, dur: .17, gain: .66 };
     // 1) estampido seco inicial
-    this.burst({ dur: .045, freq: P.crack * muffle, q: .55, type: 'highpass', gain: P.gain * .8 * vol, pan, send: send * .5, attack: .001 });
+    this.burst({ dur: .045, freq: P.crack * muffle * vary, q: .55, type: 'highpass', gain: P.gain * .55 * vol, pan, send: send * .5, attack: .001 });
     // 2) corpo do disparo (a "pancada" que faltava)
-    this.burst({ dur: P.dur, freq: P.body * muffle, slideTo: P.bodyTo, q: .65, gain: P.gain * vol, pan, send, attack: .0015 });
+    this.burst({ dur: P.dur, freq: P.body * muffle * vary, slideTo: P.bodyTo, q: .65, gain: P.gain * vol, pan, send, attack: .0015 });
     // 3) grave no peito
-    this.tone({ freq: P.thump, slideTo: P.thump * .36, dur: P.dur * 1.15, gain: P.gain * .72 * vol, type: 'sine', pan, send: send * .4, attack: .002 });
+    this.tone({ freq: P.thump * vary, slideTo: P.thump * .36, dur: P.dur * 1.15, gain: P.gain * .72 * vol, type: 'sine', pan, send: send * .4, attack: .002 });
     this.burst({ dur: P.dur * .8, freq: 420 * muffle, slideTo: 120, type: 'lowpass', gain: P.gain * .5 * vol, pan, send });
     if (own || dist < 14) {
       // mecanismo ciclando + cápsula caindo no chão
       this.mech({ when: weapon === 'awp' ? .3 : .055, gain: own ? .17 : .1 * vol, freq: 2900, pan });
-      this.tone({ freq: 5200 + Math.random() * 1400, slideTo: 3900, dur: .07, gain: (own ? .045 : .03 * vol), type: 'triangle', when: .32 + Math.random() * .22, pan: pan + (Math.random() - .5) * .5 });
-      this.tone({ freq: 6100 + Math.random() * 1200, dur: .045, gain: (own ? .03 : .02 * vol), type: 'triangle', when: .46 + Math.random() * .2, pan: pan + (Math.random() - .5) * .6 });
+      this.tone({ freq: 4200 + Math.random() * 900, slideTo: 3900, dur: .07, gain: (own ? .045 : .03 * vol), type: 'triangle', when: .32 + Math.random() * .22, pan: pan + (Math.random() - .5) * .5 });
+      this.tone({ freq: 4800 + Math.random() * 800, dur: .045, gain: (own ? .03 : .02 * vol), type: 'triangle', when: .46 + Math.random() * .2, pan: pan + (Math.random() - .5) * .6 });
     }
     if (!own && dist > 22) {
       // eco batendo nos prédios, atrasado e abafado
@@ -1614,7 +1626,7 @@ const AudioSys = {
       this.burst({ dur: .5, freq: 520 * muffle, slideTo: 150, type: 'lowpass', gain: P.gain * vol * .3, pan: -pan * .5, when: echoAt + .23, send: .9, attack: .04 });
     }
   },
-  dryFire() { this.mech({ gain: .2, freq: 3200 }); },
+  dryFire() { this.mech({ gain: .14, freq: 2400 }); },
   reload(weapon = 'm4') {
     // sequência completa: trava, pente fora, pente novo, tapa, ferrolho
     const s = weapon === 'awp' ? 1.45 : weapon === 'deagle' ? .74 : 1;
@@ -1632,7 +1644,7 @@ const AudioSys = {
     if (!this.ctx || this.muted) return;
     this.footSide *= -1;
     const pan = this.footSide * .14;
-    const g = run ? .21 : .145;
+    const g = run ? .15 : .1;
     const vary = .9 + Math.random() * .22;
     if (surface === 'dirt') {
       this.burst({ dur: .14, freq: 560 * vary, slideTo: 170, type: 'lowpass', gain: g, pan });
@@ -1653,15 +1665,15 @@ const AudioSys = {
     // impacto no alvo + confirmação; headshot = ping de capacete
     this.burst({ dur: .09, freq: 620, slideTo: 240, type: 'lowpass', gain: .34 });
     if (head) {
-      this.tone({ freq: 3350, slideTo: 2600, dur: .16, gain: .2, type: 'triangle', send: .3 });
-      this.tone({ freq: 1560, dur: .08, gain: .2, type: 'square' });
-      this.tone({ freq: 2090, dur: .14, gain: .16, type: 'square', when: .055 });
+      this.tone({ freq: 2700, slideTo: 2100, dur: .15, gain: .14, type: 'triangle', send: .2 });
+      this.tone({ freq: 1320, dur: .08, gain: .13, type: 'triangle' });
+      this.tone({ freq: 1760, dur: .13, gain: .11, type: 'triangle', when: .055 });
     } else {
-      this.tone({ freq: 980, dur: .07, gain: .19, type: 'square' });
+      this.tone({ freq: 840, dur: .07, gain: .12, type: 'triangle' });
     }
   },
   hurt() {
-    this.tone({ freq: 210, slideTo: 118, dur: .18, gain: .3, type: 'sawtooth' });
+    this.tone({ freq: 190, slideTo: 110, dur: .18, gain: .2, type: 'triangle' });
     this.burst({ dur: .12, freq: 700, slideTo: 260, type: 'lowpass', gain: .26 });
   },
   jump() {
@@ -1703,7 +1715,7 @@ const AudioSys = {
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf(); src.loop = true;
     const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
-    const g = this.ctx.createGain(); g.gain.value = .052;
+    const g = this.ctx.createGain(); g.gain.value = .032;
     // vento respirando devagar
     const lfo = this.ctx.createOscillator(); lfo.frequency.value = .07;
     const lfoGain = this.ctx.createGain(); lfoGain.gain.value = 150;
@@ -2293,9 +2305,9 @@ loadModels();
 
 /* ================= Estado do jogador / armas ================= */
 const WEAPONS = {
-  m4:     { label: 'M4A1 · AUTOMÁTICO', mag: 30, reserve: 90, dmg: 26, headMul: 2.4, rpm: 640, auto: true,  reload: 2.1, spread: .012, kick: .011 },
-  awp:    { label: 'AWP · FERROLHO',    mag: 5,  reserve: 30, dmg: 108, headMul: 1.6, rpm: 42,  auto: false, reload: 3.1, spread: .0006, kick: .05 },
-  deagle: { label: 'DESERT EAGLE',      mag: 7,  reserve: 35, dmg: 52, headMul: 2.2, rpm: 220, auto: false, reload: 1.6, spread: .006, kick: .03 },
+  m4:     { label: 'M4A1 · AUTOMÁTICO', mag: 30, reserve: Infinity, dmg: 26, headMul: 2.4, rpm: 640, auto: true,  reload: 2.1, spread: .012, kick: .011 },
+  awp:    { label: 'AWP · FERROLHO',    mag: 5,  reserve: Infinity, dmg: 108, headMul: 1.6, rpm: 42,  auto: false, reload: 3.1, spread: .0006, kick: .05 },
+  deagle: { label: 'DESERT EAGLE',      mag: 7,  reserve: Infinity, dmg: 52, headMul: 2.2, rpm: 220, auto: false, reload: 1.6, spread: .006, kick: .03 },
 };
 const player = {
   skin: 'camo', map: 'praca',
@@ -2304,7 +2316,7 @@ const player = {
   yaw: 0, pitch: 0, hp: 100, armor: 100, alive: true,
   money: 800, nades: 1, kills: 0, round: 1,
   primary: 'm4', secondary: null, current: 'm4',
-  ammo: { m4: { mag: 30, res: 90 }, awp: { mag: 5, res: 30 }, deagle: { mag: 7, res: 35 } },
+  ammo: { m4: { mag: 30, res: Infinity }, awp: { mag: 5, res: Infinity }, deagle: { mag: 7, res: Infinity } }, // reserva infinita: nunca fica indefeso
   reloadingUntil: 0, reloadStart: 0, lastShot: 0, firing: false, aiming: false,
   bobPhase: 0, recoil: 0, stepAcc: 0,
   drawStart: 0, drawUntil: 0, shotCount: 0,
@@ -2359,7 +2371,12 @@ function updateHUD() {
   $('armorBar').style.width = clamp(player.armor, 0, 100) + '%';
   const a = player.ammo[player.current];
   $('ammoMag').textContent = a.mag;
-  $('ammoRes').textContent = '/ ' + a.res;
+  $('ammoRes').textContent = '/ ∞';
+  const lowAmmo = a.mag <= Math.ceil(WEAPONS[player.current].mag * .25);
+  $('ammoMag').style.color = lowAmmo ? '#ff5252' : '';
+  $('reloadHint').textContent = a.mag === 0 ? 'Recarregando… reserva infinita'
+    : lowAmmo ? (isTouch ? 'Munição baixa — toque em recarregar' : 'Munição baixa — tecla R recarrega')
+    : (isTouch ? 'Botão de recarga · reserva infinita' : 'Tecla R · Recarregar · reserva infinita');
   $('weaponName').textContent = WEAPONS[player.current].label;
   $('money').textContent = '$' + player.money;
   $('nades').textContent = player.nades;
@@ -2544,8 +2561,7 @@ function handleMsg(m) {
   } else if (m.t === 'respawn') {
     player.pos.set(m.x, 0, m.z); player.yaw = m.yaw; player.pitch = 0;
     player.hp = 100; player.armor = 100; player.alive = true;
-    const a = player.ammo[player.current];
-    if (a.mag === 0 && a.res === 0) { a.mag = WEAPONS[player.current].mag; a.res = WEAPONS[player.current].reserve; }
+    for (const k in player.ammo) player.ammo[k].mag = WEAPONS[k].mag; // renasce com carregador cheio
     startDraw(650);
     centerMsg('De volta à luta! Proteção breve ativa', 1400);
     updateHUD();
@@ -2664,14 +2680,20 @@ if (ACCOUNT.token) {
 }
 
 /* envio de estado */
+let _lastStateKey = '', _lastStateAt = 0;
 setInterval(() => {
   if (!player.joined || !wsOpen) return;
-  send({
+  const st = {
     t: 'state',
     x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2), z: +player.pos.z.toFixed(2),
     yaw: +player.yaw.toFixed(3), pitch: +player.pitch.toFixed(3),
     moving: keys.moving ? 1 : 0, weapon: player.current, armor: Math.round(player.armor), ping: myPing,
-  });
+  };
+  const key = [st.x, st.y, st.z, st.yaw, st.pitch, st.moving, st.weapon, st.armor].join('|');
+  const nowMs = performance.now();
+  if (key === _lastStateKey && nowMs - _lastStateAt < 250) return; // parado: heartbeat leve
+  _lastStateKey = key; _lastStateAt = nowMs;
+  send(st);
 }, 66);
 
 setInterval(() => { if (player.joined && wsOpen) send({ t: 'ping', ts: performance.now() }); }, 2000);
@@ -2896,7 +2918,7 @@ function startReload() {
   if (!player.alive || !player.joined) return;
   const w = WEAPONS[player.current], a = player.ammo[player.current];
   const now = performance.now();
-  if (now < player.reloadingUntil || a.mag >= w.mag || a.res <= 0) return;
+  if (now < player.reloadingUntil || a.mag >= w.mag) return; // reserva infinita: sempre recarrega
   player.reloadStart = now;
   player.reloadingUntil = now + w.reload * 1000;
   AudioSys.reload(player.current);
@@ -2904,8 +2926,7 @@ function startReload() {
 function finishReloadIfDue(now) {
   if (!player.reloadingUntil || now < player.reloadingUntil) return;
   const w = WEAPONS[player.current], a = player.ammo[player.current];
-  const need = w.mag - a.mag, take = Math.min(need, a.res);
-  a.mag += take; a.res -= take;
+  a.mag = w.mag; // reserva infinita
   player.reloadingUntil = 0;
   $('reloadBar').style.width = '0';
   updateHUD();
@@ -2919,11 +2940,11 @@ function tryShoot(now) {
   player.lastShot = now;
   if (a.mag <= 0) {
     AudioSys.dryFire();
-    player.firing = false;
-    startReload();
+    startReload(); // recarrega sozinho da reserva infinita
     return;
   }
   a.mag--;
+  if (a.mag === 0) { updateHUD(); startReload(); } // zerou: recarga automática, sem ficar indefeso
   if (!w.auto) player.firing = false;
   player.shotCount++;
   player.spreadHeat = Math.min(1, player.spreadHeat + .16); // rajada longa abre a mira
@@ -3031,8 +3052,8 @@ document.querySelectorAll('[data-buy]').forEach((btn) => {
     const prices = { awp: 4750, deagle: 700, armor: 650, nade: 300 };
     if (player.money < prices[item]) { toast('Dinheiro insuficiente — faça abates!'); return; }
     player.money -= prices[item];
-    if (item === 'awp') { player.primary = 'awp'; player.ammo.awp = { mag: 5, res: 30 }; switchWeapon('awp'); }
-    if (item === 'deagle') { player.secondary = 'deagle'; player.ammo.deagle = { mag: 7, res: 35 }; switchWeapon('deagle'); }
+    if (item === 'awp') { player.primary = 'awp'; player.ammo.awp = { mag: 5, res: Infinity }; switchWeapon('awp'); }
+    if (item === 'deagle') { player.secondary = 'deagle'; player.ammo.deagle = { mag: 7, res: Infinity }; switchWeapon('deagle'); }
     if (item === 'armor') player.armor = 100;
     if (item === 'nade') player.nades++;
     AudioSys.buy();
@@ -3550,6 +3571,7 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 updateHUD();
+onViewportChange();
 /* Configurações + conta + botão de placar (celular) */
 function paintSettings() {
   $('mouseSens').value = SETTINGS.mouseSens;
