@@ -501,6 +501,27 @@ setTimeout(function(){ /* nunca tela travada sem explicação */
 <script>__spLoad(34,'Motor 3D pronto. Carregando modelos...');</script>
 <script src="vendor-gltf.js"></script>
 <script>__spLoad(42,'Preparando o mapa...');</script>
+<script>
+/* Rede de seguranca da entrada: se o game.js falhar ao carregar,
+   o clique mostra erro visivel (nunca silencio) e oferece recarregar. */
+(function(){
+  var ids=['gateGuest','gateGuest2','gateLogin','gateRegister','gateContinue'];
+  ids.forEach(function(id){
+    var b=document.getElementById(id); if(!b) return;
+    b.addEventListener('click',function(){
+      if(window.__spReady) return;
+      var st=document.getElementById('gateStatus');
+      if(st) st.textContent='O jogo não terminou de carregar. Recarrega a página pra tentar de novo.';
+      var ls=document.getElementById('loadScreen'); if(ls) ls.classList.add('hidden');
+    },true);
+  });
+  window.addEventListener('error',function(){
+    if(window.__spReady) return;
+    var st=document.getElementById('gateStatus');
+    if(st && !st.textContent) st.textContent='Algo falhou ao carregar o jogo. Recarrega a página pra tentar de novo.';
+  });
+})();
+</script>
 <script src="game.js"></script>
 </body>
 </html>
