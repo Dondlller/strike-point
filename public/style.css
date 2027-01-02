@@ -236,6 +236,10 @@ body::after{content:'';position:fixed;inset:0;z-index:3;pointer-events:none;
   background:
     radial-gradient(ellipse 118% 92% at 50% 42%,transparent 58%,rgba(24,10,4,.34) 100%),
     linear-gradient(180deg,rgba(255,150,70,.07),transparent 34%,transparent 78%,rgba(30,14,6,.14));}
+/* filtro cinema (shader) já faz vinheta+calor: a camada CSS só reforça */
+body.cinema-on::after{background:
+    radial-gradient(ellipse 118% 92% at 50% 42%,transparent 66%,rgba(24,10,4,.14) 100%),
+    linear-gradient(180deg,rgba(255,150,70,.04),transparent 34%,transparent 78%,rgba(30,14,6,.07));}
 .qualityGrid{grid-template-columns:repeat(3,1fr)!important}
 .qualityGrid button{padding:10px 4px 8px}
 .qualityGrid button b{font-size:12px}
@@ -334,3 +338,22 @@ button.big.guest{background:linear-gradient(180deg,#66bb6a,#2e7d32);color:#fff;b
 .trustLine{margin:2px 0 10px;font-size:13px;line-height:1.35;color:#ffd9a0}
 #rotateHint{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:60;max-width:min(92vw,420px);padding:9px 13px;border-radius:10px;background:rgba(10,14,22,.82);color:#fff;font-size:13px;line-height:1.35;text-align:center;pointer-events:none}
 #ammoMag{transition:color .15s}
+
+/* Controles de toque maiores e longe das bordas (polegar não escapa);
+   joystick dinâmico nasce onde o polegar encosta (JS reposiciona). */
+#joyBase{width:136px;height:136px;touch-action:none}
+#joyKnob{width:60px;height:60px}
+#fireBtn{width:104px;height:104px;right:max(22px,env(safe-area-inset-right));bottom:96px}
+#jumpBtn{width:66px;height:66px;right:142px;bottom:88px}
+#aimBtn{width:62px;height:62px;right:116px;bottom:206px}
+#reloadBtn{width:60px;height:60px;bottom:222px}
+#swapBtn{width:56px;height:56px;right:190px}
+#nadeBtn,#crouchBtn{width:58px;height:58px}
+#touchUI button{touch-action:none;-webkit-tap-highlight-color:transparent}
+@media (max-height:480px){
+  #joyBase{width:112px;height:112px}
+  #fireBtn{width:88px;height:88px;bottom:72px}
+  #jumpBtn{width:56px;height:56px;right:122px;bottom:66px}
+  #aimBtn{width:54px;height:54px;right:100px;bottom:168px}
+  #reloadBtn{width:52px;height:52px;bottom:180px}
+}
