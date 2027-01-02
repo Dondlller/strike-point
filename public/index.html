@@ -79,9 +79,9 @@
   </div>
 
   <div id="ammoBox">
-    <div><b id="ammoMag">30</b> <span id="ammoRes">/ 90</span> <span class="ammoLabel">MUNIÇÃO</span></div>
+    <div><b id="ammoMag">30</b> <span id="ammoRes">/ ∞</span> <span class="ammoLabel">MUNIÇÃO</span></div>
     <div id="weaponName">M4A1 · AUTOMÁTICO</div>
-    <div id="reloadHint">Tecla R · Recarregar</div>
+    <div id="reloadHint">Tecla R · Recarregar · reserva infinita</div>
     <div id="reloadBarWrap"><i id="reloadBar"></i></div>
     <svg id="weaponSil" viewBox="0 0 120 26" aria-hidden="true"><path d="M2 12h34l4-5h18l3 4h24l14-3 2 4-13 3v3h-9l-3 6h-7l2-6H52l-4 7H40l3-8H30l-3 5h-6l2-6H8l-3 4H2z" fill="#e8e2d4"/></svg>
   </div>
@@ -137,7 +137,7 @@
       <div class="skinGrid qualityGrid" id="qualityGridSettings">
         <button type="button" data-quality="auto"><b>Automático</b><small>PC alto · celular leve</small></button>
         <button type="button" data-quality="high"><b>Alta</b><small>Máximo detalhe</small></button>
-        <button type="button" data-quality="light"><b>Leve</b><small>Mais FPS</small></button>
+        <button type="button" data-quality="light"><b>Leve</b><small>Celular fraco · mais FPS</small></button>
       </div>
     </div>
     <label class="setRow"><span>Volume geral <b id="volMasterVal"></b></span>
@@ -193,7 +193,8 @@
 <div id="authGate">
   <div class="menuCard authCard">
     <h1>STRIKE<span>POINT</span></h1>
-    <p class="sub">FPS online no navegador · celular e PC · sem baixar nada</p>
+    <p class="sub">FPS online direto no navegador · celular e PC</p>
+    <p class="trustLine">Sem baixar nada, sem instalar programa: abre o link, entra numa sala e joga online com a galera.</p>
     <div id="gateLogged" class="hidden">
       <p class="accountWho">Bem-vindo de volta, <b id="gateName"></b></p>
       <button id="gateContinue" class="big">CONTINUAR PARA O LOBBY</button>
@@ -222,7 +223,8 @@
 <div id="menu" class="hidden">
   <div class="menuCard">
     <h1>STRIKE<span>POINT</span></h1>
-    <p class="sub">FPS online estilo CS 1.8 + Point Blank · celular e PC · sem baixar nada</p>
+    <p class="sub">FPS online estilo CS 1.8 + Point Blank · celular e PC</p>
+    <p class="trustLine">Joga direto no navegador, sem baixar nada. Copia o convite da sala e manda pros amigos entrarem junto.</p>
     <label>Seu nick
       <input id="nick" maxlength="18" placeholder="Ex.: AlemaoTec" autocomplete="off">
     </label>
@@ -250,7 +252,7 @@
       <div class="skinGrid qualityGrid" id="qualityGrid">
         <button type="button" data-quality="auto"><b>Automático</b><small>PC alto · celular leve</small></button>
         <button type="button" data-quality="high"><b>Alta</b><small>Máximo detalhe</small></button>
-        <button type="button" data-quality="light"><b>Leve</b><small>Mais FPS</small></button>
+        <button type="button" data-quality="light"><b>Leve</b><small>Celular fraco · mais FPS</small></button>
       </div>
     </div>
     <label>Código da sala
@@ -294,6 +296,7 @@
   </div>
 </div>
 
+<div id="rotateHint" class="hidden">Dica: vire o celular deitado (vale dos dois lados) pra enxergar mais do mapa. Dá pra jogar em pé também.</div>
 <div id="toast" class="hidden"></div>
 
 <script src="vendor-gltf.js"></script>
