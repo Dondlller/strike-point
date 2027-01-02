@@ -1146,13 +1146,14 @@ for (let i = 0; i < 26; i++) {
   const a = (i / 26) * Math.PI * 2;
   const r = 105 + Math.random() * 45;
   const h = 16 + Math.random() * 34;
-  // skyline da Praça com brilho quente próprio: a face contra o sol não
-  // pode virar bloco preto; e entra no grupo da Praça (antes ia p/ a
-  // cena e aparecia também atrás do morro da Favela)
+  // skyline da Praça em material BÁSICO (sem luz): backdrop distante não
+  // pode depender de sol/emissivo — a face contra o sol virava bloco
+  // preto mesmo com emissivo. Cor quente fixa + névoa = silhueta de
+  // cidade ao pôr do sol nos dois caminhos (cinema HDR e Leve/direto).
+  // Entra no grupo da Praça (antes ia p/ a cena e aparecia na Favela).
   const m = new THREE.Mesh(new THREE.BoxGeometry(13, h, 13),
-    new THREE.MeshStandardMaterial({
-      color: [0xa88468, 0x9c7a5e, 0xb08a6a, 0x8f7460][i % 4], roughness: 1,
-      emissive: 0x7a4e30, emissiveIntensity: .55,
+    new THREE.MeshBasicMaterial({
+      color: [0x9a7250, 0x8a6547, 0xa37a55, 0x7d5c40][i % 4], fog: true,
     }));
   m.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r);
   mapAdd(m);
@@ -1498,50 +1499,81 @@ addGroundDetail(mapGroups.praca, 987654, 9);
   {
     // morro ao fundo com centenas de casinhas coloridas (instanciado):
     // a favela continua além dos muros, como numa foto de verdade.
-    // CORREÇÃO da silhueta preta: a face do morro que olha p/ a viela
-    // fica CONTRA o sol (sol em -x/-z), então ela só recebe céu/fill.
-    // Antes: textura de terra escura (#7d6a52) multiplicada por cor
-    // escura (0x7a7a52) = albedo quase preto em linear, e o contraste
-    // do filtro cinema esmagava o resto. Agora o albedo é claro e o
-    // material tem emissivo quente com a própria textura: o morro lê
-    // como terra/vegetação de fim de tarde nos dois caminhos (filtro
-    // cinema em HDR e render direto/Leve), sem depender do sol.
-    const hillMat = stdMat({
-      map: texDirt, color: 0xe8d9b0, roughness: 1, flatShading: true,
-      emissive: 0xd9905a, emissiveMap: texDirt, emissiveIntensity: .85,
-    }, .12, .5);
-    for (const [hx, hz, ry] of [[0, -118, 0], [-118, 0, Math.PI / 2], [118, 0, -Math.PI / 2], [0, 128, Math.PI]]) {
-      const hill = new THREE.Mesh(new THREE.ConeGeometry(105, 52, 32, 3), hillMat);
-      hill.position.set(hx, 8, hz); hill.rotation.y = ry;
-      hill.scale.set(1.25, 1, .62);
+    //
+    // CORREÇÃO DEFINITIVA da silhueta preta (2ª vez): a correção anterior
+    // (albedo claro + emissivo quente em MeshStandardMaterial) NÃO
+    // apareceu na tela ao vivo — o cone continuou cúpula preta gigante.
+    // Backdrop distante contra o sol não pode depender de luz, emissivo
+    // nem de textura multiplicada: qualquer elo dessa cadeia que zere
+    // (face sem sol, contraste do cinema, bump/flatShading) devolve
+    // preto. Agora o morro é MeshBasicMaterial com GRADIENTE DE COR por
+    // vértice (terra escura na base -> dourado no topo): a cor final é
+    // a cor escrita aqui, sem luz no caminho, idêntica no filtro cinema
+    // HDR e no modo Leve/direto (só ACES+névoa por cima, como o céu).
+    // O cone também ficou mais BAIXO e mais LONGE (topo y=26, centro a
+    // 132): anel de morro atrás dos muros, não cúpula no meio da tela.
+    const HILL = { dist: 132, radius: 105, height: 44, baseY: 4, sx: 1.3, sz: .58 };
+    // topo = baseY + height/2 = 26; base = baseY - height/2 = -18
+    const hillMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true });
+    const hillGeo = new THREE.ConeGeometry(HILL.radius, HILL.height, 48, 6);
+    {
+      // gradiente quente por altura + variação por ângulo p/ quebrar a
+      // superfície lisa (manchas de terra/vegetação sem textura nem luz)
+      const pos = hillGeo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      const cBase = new THREE.Color(0x6b4a33); // terra na sombra, nunca preto
+      const cMid = new THREE.Color(0x96683f);  // encosta de fim de tarde
+      const cTop = new THREE.Color(0xbf8752);  // topo dourado
+      const tmp = new THREE.Color();
+      for (let vi = 0; vi < pos.count; vi++) {
+        const y = pos.getY(vi); // -22 (base) .. +22 (topo)
+        const t = clamp((y + HILL.height / 2) / HILL.height, 0, 1);
+        if (t < .55) tmp.copy(cBase).lerp(cMid, t / .55);
+        else tmp.copy(cMid).lerp(cTop, (t - .55) / .45);
+        const ang = Math.atan2(pos.getZ(vi), pos.getX(vi));
+        const patch = .9 + .1 * Math.sin(ang * 7 + t * 9) + .06 * Math.sin(ang * 17 - t * 5);
+        colors[vi * 3] = tmp.r * patch;
+        colors[vi * 3 + 1] = tmp.g * patch;
+        colors[vi * 3 + 2] = tmp.b * patch;
+      }
+      hillGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    for (const [hx, hz, ry] of [[0, -HILL.dist, 0], [-HILL.dist, 0, Math.PI / 2],
+                                [HILL.dist, 0, -Math.PI / 2], [0, HILL.dist, Math.PI]]) {
+      const hill = new THREE.Mesh(hillGeo, hillMat);
+      hill.position.set(hx, HILL.baseY, hz); hill.rotation.y = ry;
+      hill.scale.set(HILL.sx, 1, HILL.sz);
+      hill.frustumCulled = false; // backdrop gigante: nunca some por culling
       mapGroups.favela.add(hill);
     }
+    // casinhas do morro também em material BÁSICO (cor própria visível,
+    // sem luz): textura de casa colorida x cor da instância, com névoa.
     const hillHouses = new THREE.InstancedMesh(
       new THREE.BoxGeometry(3.4, 2.6, 3.2),
-      stdMat({
-        map: houseMats[0].map, roughness: .95,
-        emissive: 0xc47a44, emissiveMap: houseMats[0].map, emissiveIntensity: .5,
-      }, .15, .45), 420);
+      new THREE.MeshBasicMaterial({ map: houseMats[0].map, fog: true }), 420);
+    hillHouses.frustumCulled = false;
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
     const palette = [0xd9a05b, 0xc96f4a, 0x7fa8b8, 0xb8b09a, 0xa8b87f, 0xc98ba6, 0xe0c184, 0x9c6b4f, 0xe8e0cc];
+    const hillTopY = HILL.baseY + HILL.height / 2; // 26
     for (let i = 0; i < 420; i++) {
       const side = i % 4;
-      const along = (rnd() - .5) * 170;
-      const depth = 78 + rnd() * 50;
-      // casinha SENTADA na encosta do cone (antes a altura era uma
-      // fórmula solta e metade ficava enterrada dentro do morro,
-      // deixando a cúpula lisa e preta): raio normalizado do cone
-      // (x*1.25=131, z*.62=65, topo y=34, base y=-18)
-      const rN = Math.sqrt((along / 131) ** 2 + ((depth - 118) / 65) ** 2);
-      const height = Math.min(30, Math.max(1.5, 34 - 52 * rN) + 1.2 + rnd() * 1.5);
+      // amostra DIRETO na encosta que olha p/ a viela: raio normalizado
+      // rN entre .12 (perto do topo) e .8 (parte baixa), ângulo aberto
+      // em volta da direção do centro — nenhuma casinha enterrada nem
+      // atrás do morro. Altura = superfície do cone nesse rN + folga.
+      const rN = .12 + rnd() * .68;
+      const theta = (rnd() * 2 - 1) * 1.15;
+      const along = Math.sin(theta) * rN * HILL.radius * HILL.sx;
+      const depth = HILL.dist - Math.cos(theta) * rN * HILL.radius * HILL.sz;
+      const height = hillTopY - HILL.height * rN + 1.4 + rnd() * 1.2;
       let x = along, z = -depth;
       if (side === 1) { x = -depth; z = along; }
       if (side === 2) { x = depth; z = along; }
-      if (side === 3) { x = along; z = depth + 10; }
+      if (side === 3) { x = along; z = depth; }
       dummy.position.set(x, height, z);
       dummy.rotation.set(0, rnd() * Math.PI, 0);
-      const sc = 1 + rnd() * 1.3;
+      const sc = 1.15 + rnd() * 1.35;
       dummy.scale.set(sc, sc * (.8 + rnd() * .7), sc);
       dummy.updateMatrix();
       hillHouses.setMatrixAt(i, dummy.matrix);
@@ -1954,35 +1986,80 @@ const texPolymer = canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#23262a'; g.fillRect(0, 0, w, h);
   noiseOver(g, w, h, 1800, .12); grainOver(g, w, h, 9000, .16); // textura fina do polímero
 }, 3, 3);
+/* Manga própria dos braços em 1ª pessoa: camuflagem CLARA e legível.
+   A textura escura do cenário multiplicada pelo tint virava albedo
+   ~0,04 e o contraste do cinema esmagava o braço para cilindro preto
+   contra o sol. Aqui a base é média-clara, com manchas de contraste
+   alto, trama de tecido e costura — lê como pano em qualquer luz. */
+const texSleeve = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#8f9678'; g.fillRect(0, 0, w, h);
+  const cols = ['#5d6a4c', '#a9b088', '#47543c', '#c4bb92', '#6e7c58', '#7d6a4e'];
+  for (let i = 0; i < 90; i++) {
+    g.fillStyle = cols[i % cols.length];
+    g.beginPath();
+    g.ellipse(Math.random() * w, Math.random() * h, 14 + Math.random() * 34, 8 + Math.random() * 18, Math.random() * 3, 0, 7);
+    g.fill();
+  }
+  // trama do tecido (fios claros/escuros alternados)
+  for (let y = 0; y < h; y += 3) { g.fillStyle = y % 6 ? 'rgba(255,250,230,.07)' : 'rgba(30,34,22,.09)'; g.fillRect(0, y, w, 1); }
+  for (let x = 0; x < w; x += 3) { g.fillStyle = x % 6 ? 'rgba(255,250,230,.05)' : 'rgba(30,34,22,.07)'; g.fillRect(x, 0, 1, h); }
+  noiseOver(g, w, h, 1400, .1); grainOver(g, w, h, 6000, .1);
+}, 2, 2);
 const texGlove = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#4c5142'; g.fillRect(0, 0, w, h);
-  noiseOver(g, w, h, 1600, .13); grainOver(g, w, h, 8000, .15);
-  g.strokeStyle = 'rgba(20,22,16,.5)'; g.lineWidth = 2; // costuras da luva
+  g.fillStyle = '#7c846c'; g.fillRect(0, 0, w, h);
+  const cols = ['#66715a', '#939c80', '#59644e', '#a8b092'];
+  for (let i = 0; i < 46; i++) {
+    g.fillStyle = cols[i % cols.length];
+    g.beginPath();
+    g.ellipse(Math.random() * w, Math.random() * h, 12 + Math.random() * 26, 7 + Math.random() * 14, Math.random() * 3, 0, 7);
+    g.fill();
+  }
+  noiseOver(g, w, h, 1600, .12); grainOver(g, w, h, 8000, .13);
+  g.strokeStyle = 'rgba(238,240,220,.45)'; g.lineWidth = 2; // costuras claras da luva
   for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(0, i * 38); g.lineTo(w, i * 38 + 12); g.stroke(); }
+  g.strokeStyle = 'rgba(34,38,28,.4)';
+  for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(0, i * 38 + 3); g.lineTo(w, i * 38 + 15); g.stroke(); }
 }, 2, 2);
 const gunMetal = stdMat({ map: texGunWorn, color: 0x9aa4ae, roughness: .34, metalness: .86 }, .35, 1.15);
 const gunSteel = stdMat({ map: texGunWorn, color: 0x7e8892, roughness: .26, metalness: .9 }, .3, 1.25);
 const gunDark = stdMat({ map: texPolymer, color: 0x8b9096, roughness: .62, metalness: .28 }, .4, .7);
 const gunPolymer = stdMat({ map: texPolymer, color: 0x6e7278, roughness: .78, metalness: .12 }, .45, .45);
-const camoMat = stdMat({ map: texCamo, color: 0xb8bda6, roughness: .95 }, .5, .3);
-const gloveMat = stdMat({ map: texGlove, color: 0xa8ad9c, roughness: .94 }, .5, .3);
-const glovePadMat = stdMat({ map: texPolymer, color: 0x555a52, roughness: .88, metalness: .05 }, .4, .3);
-const skinMat = stdMat({ color: 0xb98a68, roughness: .82 }, 0, .25);
+/* Braços com preenchimento próprio: emissivo discreto com a MESMA
+   textura da manga/luva garante tecido legível contra o sol e no
+   filtro cinema, sem depender da luz da cena (vale no Leve também,
+   porque emissivo não é pós-processamento). */
+const camoMat = stdMat({ map: texSleeve, color: 0xdfe4cc, roughness: .96,
+  emissive: 0x9a8a66, emissiveMap: texSleeve, emissiveIntensity: .42 }, .16, .55);
+const camoFoldMat = stdMat({ map: texSleeve, color: 0xb9bfa4, roughness: .97,
+  emissive: 0x77694c, emissiveMap: texSleeve, emissiveIntensity: .34 }, .16, .45);
+const gloveMat = stdMat({ map: texGlove, color: 0xd8dcc8, roughness: .94,
+  emissive: 0x8a8464, emissiveMap: texGlove, emissiveIntensity: .4 }, .14, .5);
+const glovePadMat = stdMat({ map: texGlove, color: 0xa9ae9c, roughness: .9, metalness: .04,
+  emissive: 0x55523e, emissiveMap: texGlove, emissiveIntensity: .36 }, .14, .45);
+const skinMat = stdMat({ color: 0xc99a76, roughness: .8,
+  emissive: 0x6b4630, emissiveIntensity: .42 }, 0, .4);
 /* Cor da manga/luva acompanha o soldado escolhido (barato: só troca a
    cor multiplicada das texturas procedurais já carregadas). */
+/* Tints claros de propósito: multiplicam textura já média-clara.
+   Soldado escuro (specops/motoqueiro) continua escuro RELATIVO aos
+   outros, mas nunca perto de preto — era isso que bugava o braço. */
 const ARM_SKIN_TINT = {
-  camo:       { sleeve: 0xb8bda6, glove: 0xa8ad9c },
-  swat:       { sleeve: 0x5d6b7a, glove: 0x707880 },
-  desert:     { sleeve: 0xe4c491, glove: 0xcbb28a },
-  specops:    { sleeve: 0x4a4f55, glove: 0x5c6066 },
-  morador:    { sleeve: 0xd8a06a, glove: 0xa8ad9c },
-  motoqueiro: { sleeve: 0x6a5a52, glove: 0x4c4c4c },
-  policial:   { sleeve: 0x5d7ea8, glove: 0x707880 },
+  camo:       { sleeve: 0xdfe4cc, glove: 0xd8dcc8, emissive: 0x9a8a66 },
+  swat:       { sleeve: 0xa7b8c6, glove: 0xb4bcc2, emissive: 0x5f7080 },
+  desert:     { sleeve: 0xf2d9a8, glove: 0xe4cda2, emissive: 0xa8895a },
+  specops:    { sleeve: 0x9aa1a8, glove: 0xa8adb2, emissive: 0x565c62 },
+  morador:    { sleeve: 0xeebd8d, glove: 0xd8dcc8, emissive: 0xa87c50 },
+  motoqueiro: { sleeve: 0xb59c8a, glove: 0x9c9c9c, emissive: 0x6e5a4c },
+  policial:   { sleeve: 0xa9c4e2, glove: 0xb4bcc2, emissive: 0x5d7694 },
 };
 function applyArmSkin(skinKind) {
   const t = ARM_SKIN_TINT[skinKind] || ARM_SKIN_TINT.camo;
   camoMat.color.setHex(t.sleeve);
+  camoMat.emissive.setHex(t.emissive);
+  camoFoldMat.color.setHex(t.sleeve).multiplyScalar(.82);
+  camoFoldMat.emissive.setHex(t.emissive).multiplyScalar(.8);
   gloveMat.color.setHex(t.glove);
+  gloveMat.emissive.setHex(t.emissive).multiplyScalar(.9);
 }
 /* Geometrias compartilhadas: centenas de peças pequenas sem criar
    centenas de buffers (FPS no iPhone e download intactos). */
@@ -2015,95 +2092,183 @@ function updateViewDetailQuality() {
     if (o.userData && o.userData.fineDetail) o.visible = showFine;
   });
 }
-/* Dedo segmentado da luva: 3 falanges curvando ao redor do punho ou do
-   guarda-mão. `curl` gira cada junta; a ponta ganha reforço de borracha. */
+/* ===== Braços/mãos em primeira pessoa (reconstruídos) =====
+   Padrão de FPS moderno com assets próprios: o braço é uma curva
+   orgânica de segmentos afunilados sobrepostos (punho fino, antebraço
+   com músculo, cotovelo, braço grosso saindo da tela), manga
+   camuflada com dobras de tecido, cotoveleira com tiras, luva tática
+   com palma/costas/nós e dedos segmentados abraçando a pegada.
+   Nada de cilindro solto: cada trecho nasce e morre dentro do
+   seguinte, com esfera de junta do mesmo material. */
+const _vA = new THREE.Vector3(), _vB = new THREE.Vector3(), _vUp = new THREE.Vector3(0, 1, 0);
+/* Trecho de membro entre dois pontos: cilindro afunilado de 20 lados
+   orientado no eixo real do braço + esferas nas juntas (mesmo material,
+   leem como músculo/tecido contínuo, não como tubo segmentado). */
+function limbSeg(parent, a, b, rA, rB, mat, flat = .9) {
+  _vA.set(a[0], a[1], a[2]); _vB.set(b[0], b[1], b[2]);
+  const dir = _vB.clone().sub(_vA), len = dir.length();
+  const key = `l${rA.toFixed(3)},${rB.toFixed(3)},${len.toFixed(3)}`;
+  const m = new THREE.Mesh(sharedGeo(key, () => new THREE.CylinderGeometry(rB, rA, len, 20, 1)), mat);
+  m.position.copy(_vA).add(_vB).multiplyScalar(.5);
+  m.quaternion.setFromUnitVectors(_vUp, dir.normalize());
+  m.scale.set(1, 1, flat); // seção elíptica: braço não é tubo redondo
+  parent.add(m);
+  for (const [pt, r] of [[a, rA], [b, rB]]) {
+    const j = new THREE.Mesh(sharedGeo('j' + r.toFixed(3), () => new THREE.SphereGeometry(r, 18, 13)), mat);
+    j.position.set(pt[0], pt[1], pt[2]);
+    j.scale.set(1, .96, flat);
+    parent.add(j);
+  }
+  return m;
+}
+/* Dobra de tecido: anel achatado ao redor da manga, perpendicular ao
+   eixo do braço naquele ponto, um tom abaixo da manga. */
+function sleeveFold(parent, pt, dirPt, r) {
+  const f = new THREE.Mesh(sharedGeo('fold' + r.toFixed(3),
+    () => new THREE.TorusGeometry(r, .0075, 9, 22)), camoFoldMat);
+  f.position.set(pt[0], pt[1], pt[2]);
+  _vA.set(dirPt[0] - pt[0], dirPt[1] - pt[1], dirPt[2] - pt[2]).normalize();
+  f.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), _vA);
+  f.scale.set(1, .92, 1);
+  parent.add(f);
+  return fineDetail(f);
+}
+/* Dedo da luva: 3 falanges em cápsula afunilando, junta com esfera e
+   proteção de nó na base. `curl` fecha o dedo ao redor da pegada. */
 function buildFinger(parent, x, y, z, len, curl, side) {
   const root = new THREE.Group();
   root.position.set(x, y, z);
   parent.add(root);
   let joint = root;
-  const segLens = [len * .42, len * .34, len * .24];
+  const segLens = [len * .4, len * .34, len * .26];
   for (let i = 0; i < 3; i++) {
     const seg = new THREE.Group();
     if (i > 0) seg.position.y = -segLens[i - 1];
-    seg.rotation.x = curl * (i === 0 ? .55 : .8);
+    seg.rotation.x = curl * (i === 0 ? .5 : .85);
     joint.add(seg);
-    const r = .0105 - i * .0016;
+    const r = .0122 - i * .0018;
     const key = `f${r.toFixed(4)},${segLens[i].toFixed(3)}`;
     const mesh = new THREE.Mesh(
-      sharedGeo(key, () => new THREE.CapsuleGeometry(r, Math.max(segLens[i] - r, .008), 3, 8)),
+      sharedGeo(key, () => new THREE.CapsuleGeometry(r, Math.max(segLens[i] - r * 1.2, .008), 4, 12)),
       i === 2 ? glovePadMat : gloveMat);
     mesh.position.y = -segLens[i] / 2;
-    mesh.scale.z = .86; // dedo achatado, não tubo perfeito
+    mesh.scale.set(.92, 1, .84); // dedo achatado, não tubo perfeito
     seg.add(mesh);
-    if (i === 0) fineDetail(gbox(seg, 0, -segLens[i] * .45, side * r * .92, .016, .02, .006, glovePadMat)); // proteção do nó
+    const knuckle = new THREE.Mesh(sharedGeo('k' + r.toFixed(4),
+      () => new THREE.SphereGeometry(r * 1.04, 12, 9)), gloveMat);
+    knuckle.scale.set(.94, .9, .86);
+    seg.add(knuckle);
+    if (i === 0) { // proteção rígida do nó (costas da luva tática)
+      const pad = gbox(seg, 0, -segLens[i] * .42, side * r * .95, .019, .024, .007, glovePadMat);
+      fineDetail(pad);
+    }
     joint = seg;
   }
   return root;
 }
-/* Braço do soldado em primeira pessoa: antebraço com manga camuflada
-   afunilando, punho da manga com velcro, cotoveleira ao fundo, relógio
-   no esquerdo e mão de luva tática com palma, dedos e polegar. A mão
-   fica na origem do grupo (ponto de pegada); o braço sai para trás/baixo
-   em direção ao corpo, fora do centro da mira. */
+/* Braço do soldado: mão na origem (ponto de pegada), antebraço saindo
+   para trás/baixo/fora até sair da tela, como em FPS moderno.
+   Direito: palma atrás do punho, indicador no gatilho, três dedos
+   abraçando a frente do punho, polegar do outro lado.
+   Esquerdo: palma sob o grip vertical, dedos enrolando por baixo e
+   subindo do outro lado, polegar ao longo do guarda-mão. */
 function buildArm(side, gripKind) {
-  // side: +1 direito (punho/gatilho), -1 esquerdo (guarda-mão)
   const arm = new THREE.Group();
   arm.name = 'hand';
-  // palma da luva envolvendo a pegada
-  const palm = new THREE.Mesh(sharedGeo('palm', () => new THREE.SphereGeometry(.042, 14, 11)), gloveMat);
-  palm.scale.set(.82, 1.02, 1.28);
-  palm.rotation.x = gripKind === 'grip' ? .3 : .08;
+  const grip = gripKind === 'grip';
+  // ---- mão: palma + costas + nós ----
+  const palm = new THREE.Mesh(sharedGeo('palm', () => new THREE.SphereGeometry(.046, 20, 15)), gloveMat);
+  palm.scale.set(.78, 1.06, 1.3);
+  palm.position.set(grip ? side * .02 : -side * .012, grip ? -.008 : -.02, grip ? .018 : .004);
+  palm.rotation.x = grip ? .34 : .1;
+  palm.rotation.z = side * -.12;
   arm.add(palm);
-  const palmPad = gbox(arm, side * .026, -.012, .012, .018, .055, .07, glovePadMat);
-  palmPad.rotation.x = gripKind === 'grip' ? .3 : .08;
-  // quatro dedos curvando ao redor: no punho descem pela frente; no
-  // guarda-mão enrolam por baixo e sobem do outro lado
-  const fingerLens = [.082, .09, .086, .07];
-  for (let i = 0; i < 4; i++) {
-    const fz = gripKind === 'grip' ? .028 - i * .004 : -.052 + i * .033;
-    const fx = gripKind === 'grip' ? side * .012 : -.03;
-    const f = buildFinger(arm, fx, gripKind === 'grip' ? .018 - i * .021 : .026, fz,
-      fingerLens[i], gripKind === 'grip' ? .62 : .78, side);
-    f.rotation.z = gripKind === 'grip' ? side * .5 : -1.25;
-    f.rotation.y = gripKind === 'grip' ? side * -.25 : .12;
+  const back = new THREE.Mesh(sharedGeo('handback', () => new THREE.SphereGeometry(.042, 18, 13)), gloveMat);
+  back.scale.set(.82, .62, 1.22);
+  back.position.set(grip ? side * .03 : -side * .02, grip ? .026 : .012, grip ? .006 : -.002);
+  back.rotation.x = grip ? .3 : .06;
+  arm.add(back);
+  const backPad = gbox(arm, grip ? side * .052 : -side * .042, grip ? .018 : .004, .004,
+    .014, .05, .068, glovePadMat);
+  backPad.rotation.x = grip ? .3 : .06;
+  // ---- dedos abraçando a pegada (sem atravessar a arma) ----
+  if (grip) {
+    // indicador estendido até o gatilho (frente/alto do punho)
+    const idx = buildFinger(arm, side * .008, .042, -.026, .078, .3, side);
+    idx.rotation.x = -.72; idx.rotation.z = side * .18;
+    // médio/anelar/mínimo descem pela frente do punho e fecham atrás
+    const lens = [.088, .084, .068];
+    for (let i = 0; i < 3; i++) {
+      const f = buildFinger(arm, side * .004, .012 - i * .026, -.034, lens[i], .72, side);
+      f.rotation.z = side * .34;
+      f.rotation.y = side * -.14;
+    }
+    // polegar do lado esquerdo do punho, apontando p/ cima/frente
+    const th = buildFinger(arm, -side * .03, -.002, -.012, .07, .42, -side);
+    th.rotation.z = -side * 1.02; th.rotation.x = -.5;
+  } else {
+    // quatro dedos enrolam o grip vertical: nascem do lado esquerdo,
+    // passam por baixo e as pontas sobem do lado direito
+    const lens = [.09, .094, .09, .074];
+    for (let i = 0; i < 4; i++) {
+      const f = buildFinger(arm, -.036, .03 - i * .025, -.006 + (i % 2) * .004, lens[i], .86, side);
+      f.rotation.z = -1.32;
+      f.rotation.y = .1;
+    }
+    // polegar ao longo do guarda-mão, do lado direito
+    const th = buildFinger(arm, .032, .018, .03, .072, .38, -side);
+    th.rotation.x = -1.15; th.rotation.z = .3;
   }
-  // polegar do outro lado da pegada
-  const thumb = buildFinger(arm, -side * .03, .012, gripKind === 'grip' ? -.028 : .045, .068, .5, -side);
-  thumb.rotation.z = -side * .95;
-  thumb.rotation.x = -.35;
-  // punho: pele curta + faixa da luva + relógio tático no esquerdo
-  const wrist = gcyl(arm, side * .018, -.045, .055, .03, .034, .07, skinMat, 12);
-  wrist.rotation.x = 1.05; wrist.rotation.z = side * -.35;
-  const cuff = gcyl(arm, side * .03, -.075, .095, .04, .046, .055, glovePadMat, 14);
-  cuff.rotation.x = 1.05; cuff.rotation.z = side * -.35;
+  // ---- pulso: pele, faixa da luva, relógio no esquerdo ----
+  const wristA = [side * .026, -.042, .052], wristB = [side * .04, -.082, .1];
+  limbSeg(arm, wristA, wristB, .03, .034, skinMat, .9);
+  limbSeg(arm, [side * .036, -.068, .086], [side * .046, -.1, .122], .04, .044, glovePadMat, .92);
   if (side < 0) {
-    const watch = gbox(arm, -.012, -.028, .082, .045, .016, .05, gunPolymer);
-    watch.rotation.x = .5;
-    const face = gbox(arm, -.012, -.017, .082, .034, .006, .038,
-      stdMat({ color: 0x1c2b33, roughness: .18, metalness: .4, emissive: 0x0d2b33, emissiveIntensity: .5 }, 0, .8));
-    face.rotation.x = .5;
+    const strap = new THREE.Mesh(sharedGeo('watchstrap', () => new THREE.TorusGeometry(.037, .009, 8, 20)), gunPolymer);
+    strap.position.set(-.04, -.072, .096);
+    strap.rotation.x = .95; strap.rotation.z = .3;
+    arm.add(strap); fineDetail(strap);
+    const watch = gbox(arm, -.03, -.038, .1, .042, .015, .048, gunPolymer);
+    watch.rotation.x = .55; watch.rotation.z = .18;
+    const face = gbox(arm, -.03, -.027, .1, .032, .006, .037,
+      stdMat({ color: 0x24404c, roughness: .16, metalness: .4, emissive: 0x14404c, emissiveIntensity: .65 }, 0, .8));
+    face.rotation.x = .55; face.rotation.z = .18;
     fineDetail(face);
   }
-  // antebraço com manga camuflada: dois trechos afunilando até o cotovelo,
-  // com dobra do tecido (anel) e cotoveleira ao fundo
-  const fore = gcyl(arm, side * .055, -.14, .17, .045, .058, .24, camoMat, 14);
-  fore.rotation.x = 1.12; fore.rotation.z = side * -.3;
-  fore.scale.z = .88;
-  const fold = new THREE.Mesh(sharedGeo('fold', () => new THREE.TorusGeometry(.052, .009, 8, 18)), camoMat);
-  fold.position.set(side * .042, -.105, .125);
-  fold.rotation.x = .62; fold.rotation.z = side * -.3;
-  arm.add(fold); fineDetail(fold);
-  const upper = gcyl(arm, side * .095, -.2, .245, .052, .064, .18, camoMat, 14);
-  upper.rotation.x = 1.22; upper.rotation.z = side * -.42;
-  upper.scale.z = .9;
-  const elbow = new THREE.Mesh(sharedGeo('elbow', () => new THREE.SphereGeometry(.056, 14, 11)), glovePadMat);
-  elbow.position.set(side * .125, -.23, .28);
-  elbow.scale.set(.95, .8, 1.05);
-  arm.add(elbow);
-  // bolso/velcro da manga (detalhe fino, some no Leve)
-  const patch = fineDetail(gbox(arm, side * .085, -.17, .205, .012, .055, .075, glovePadMat));
-  patch.rotation.x = .5; patch.rotation.z = side * -.3;
+  // ---- antebraço + braço: curva orgânica afunilada até sair da tela ----
+  const elbowPt = [side * .128, -.212, .292];
+  const path = [
+    [[side * .046, -.1, .122], .043],
+    [[side * .062, -.142, .172], .052],   // músculo do antebraço
+    [[side * .092, -.172, .232], .055],
+    [elbowPt, .056],                       // cotovelo
+    [[side * .168, -.268, .392], .066],     // braço (bíceps)
+    [[side * .212, -.33, .5], .072],     // sai da tela embaixo
+  ];
+  for (let i = 0; i < path.length - 1; i++)
+    limbSeg(arm, path[i][0], path[i + 1][0], path[i][1], path[i + 1][1], camoMat, .9);
+  // dobras de tecido no punho da manga, meio do antebraço e cotovelo
+  sleeveFold(arm, [side * .052, -.116, .14], path[2][0], .047);
+  sleeveFold(arm, [side * .076, -.166, .202], path[3][0], .055);
+  sleeveFold(arm, [side * .112, -.194, .264], elbowPt, .057);
+  // cotoveleira: placa achatada atrás do cotovelo + duas tiras
+  const pad = new THREE.Mesh(sharedGeo('elbowpad', () => new THREE.SphereGeometry(.06, 18, 13)), glovePadMat);
+  pad.position.set(side * .136, -.226, .306);
+  pad.scale.set(.92, .78, 1.02);
+  pad.rotation.x = .5; pad.rotation.z = side * -.3;
+  arm.add(pad);
+  for (const t of [[side * .108, -.186, .25], [side * .152, -.248, .344]]) {
+    const strap = new THREE.Mesh(sharedGeo('elbowstrap', () => new THREE.TorusGeometry(.058, .008, 8, 20)), glovePadMat);
+    strap.position.set(t[0], t[1], t[2]);
+    strap.rotation.x = .62; strap.rotation.z = side * -.34;
+    strap.scale.set(1, .92, 1);
+    arm.add(strap); fineDetail(strap);
+  }
+  // bolso de manga com velcro no braço (detalhe fino, some no Leve)
+  const patch = fineDetail(gbox(arm, side * .2, -.286, .402, .014, .07, .09, camoFoldMat));
+  patch.rotation.x = .55; patch.rotation.z = side * -.36;
+  const patchTag = fineDetail(gbox(arm, side * .208, -.268, .386, .008, .026, .05, glovePadMat));
+  patchTag.rotation.x = .55; patchTag.rotation.z = side * -.36;
   return arm;
 }
 function buildViewGun(kind) {
@@ -2369,7 +2534,7 @@ function viewFraming(aspect, fovDeg) {
   const tanV = Math.tan(fovDeg * Math.PI / 360);
   let worst = 0;
   for (const [px, py, pz] of [[0, .15, -.08], [0, .02, -.78], [.03, -.1, .44],
-                              [.13, -.345, .385], [-.133, -.325, -.065]]) {
+                              [.135, -.327, .397], [-.136, -.307, -.053]]) {
     const cz = Math.abs(lz + pz * sc);
     worst = Math.max(worst,
       Math.abs(lx + px * sc) / (tanV * aspect * cz),
@@ -2380,9 +2545,12 @@ function viewFraming(aspect, fovDeg) {
 updateGunLayout();
 addEventListener('resize', updateGunLayout);
 gunRig.position.set(gunLayout.x, gunLayout.y, gunLayout.z);
-const gunFill = new THREE.PointLight(0xffd9b0, 5.6, 3.2); // arma legível contra qualquer fundo
-gunFill.position.set(.35, .25, .15);
+const gunFill = new THREE.PointLight(0xffd9b0, 7.6, 4); // arma/braços legíveis contra qualquer fundo
+gunFill.position.set(.32, .34, .28);
 camera.add(gunFill);
+const gunFillCool = new THREE.PointLight(0xbdd4ff, 3.4, 4); // preenchimento frio do outro lado: modela manga/luva
+gunFillCool.position.set(-.42, .12, .22);
+camera.add(gunFillCool);
 camera.add(gunRig);
 const viewGuns = { m4: buildViewGun('m4'), awp: buildViewGun('awp'), deagle: buildViewGun('deagle') };
 for (const k in viewGuns) { viewGuns[k].group.visible = k === 'm4'; gunRig.add(viewGuns[k].group); }
