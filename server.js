@@ -82,13 +82,54 @@ function authLimited(key) {
  * Contas antigas (sem os campos) sao normalizadas na leitura. O disco
  * gratis e temporario: progresso pode resetar num deploy (avisado no jogo). */
 const WEAPON_SKINS = { padrao: 1, deserto: 2, neon: 3, ouro: 5, lava: 7 };
+/* Loja do lobby: moeda do jogo ganha jogando (sem dinheiro real).
+ * Precos e desbloqueios vivem AQUI; o cliente so exibe. Personagens
+ * gratis p/ todos (inclusive convidado); o resto exige conta+saldo.
+ * Skin de arma: desbloqueia por nivel OU comprando com moedas. */
+const SHOP_CATALOG = {
+  chars:   { camo: 0, morador: 0, desert: 400, policial: 600, swat: 800, motoqueiro: 1000, specops: 1500 },
+  skins:   { padrao: 0, deserto: 500, neon: 900, ouro: 1600, lava: 2500 },
+  weapons: { m4: 0, faca: 0, deagle: 900, awp: 2500 },
+};
+const FREE_CHARS = Object.keys(SHOP_CATALOG.chars).filter(k => SHOP_CATALOG.chars[k] === 0);
+const WELCOME_COINS = 500;
 function levelForXp(xp) { return Math.floor(Math.sqrt(Math.max(0, xp || 0) / 100)) + 1; }
 function xpForLevel(level) { return 100 * (level - 1) * (level - 1); }
 function ensureProgress(user) {
   if (!user) return null;
   for (const k of ['kills', 'deaths', 'wins', 'losses', 'xp', 'zombieKills'])
     if (typeof user[k] !== 'number' || !isFinite(user[k])) user[k] = 0;
+  if (typeof user.coins !== 'number' || !isFinite(user.coins) || user.coins < 0)
+    user.coins = WELCOME_COINS; // bonus de boas-vindas (conta nova/antiga)
+  user.owned = user.owned && typeof user.owned === 'object' ? user.owned : {};
+  for (const cat of Object.keys(SHOP_CATALOG)) {
+    const list = Array.isArray(user.owned[cat]) ? user.owned[cat] : [];
+    user.owned[cat] = [...new Set(list.filter(k => SHOP_CATALOG[cat][k] !== undefined))];
+    for (const k of Object.keys(SHOP_CATALOG[cat]))
+      if (SHOP_CATALOG[cat][k] === 0 && !user.owned[cat].includes(k)) user.owned[cat].push(k);
+  }
+  user.equipped = user.equipped && typeof user.equipped === 'object' ? user.equipped : {};
+  if (!user.owned.chars.includes(user.equipped.char)) user.equipped.char = 'camo';
+  if (!skinUnlocked(user, user.equipped.wskin)) user.equipped.wskin = 'padrao';
+  if (!['m4', 'awp'].includes(user.equipped.primary) || !user.owned.weapons.includes(user.equipped.primary))
+    user.equipped.primary = 'm4';
+  if (user.equipped.secondary !== null && user.equipped.secondary !== 'deagle')
+    user.equipped.secondary = null;
+  if (user.equipped.secondary === 'deagle' && !user.owned.weapons.includes('deagle'))
+    user.equipped.secondary = null;
   return user;
+}
+function skinUnlocked(user, skin) {
+  if (!WEAPON_SKINS[skin]) return false;
+  if (skin === 'padrao') return true;
+  if (!user) return false;
+  return levelForXp(user.xp || 0) >= WEAPON_SKINS[skin] ||
+    (user.owned && Array.isArray(user.owned.skins) && user.owned.skins.includes(skin));
+}
+function charUnlocked(user, char) {
+  if (SHOP_CATALOG.chars[char] === undefined) return false;
+  if (SHOP_CATALOG.chars[char] === 0) return true;
+  return !!(user && user.owned && Array.isArray(user.owned.chars) && user.owned.chars.includes(char));
 }
 function profileOf(user) {
   ensureProgress(user);
@@ -98,7 +139,10 @@ function profileOf(user) {
     xpNext: xpForLevel(level + 1), xpLevelStart: xpForLevel(level),
     kills: user.kills, deaths: user.deaths, wins: user.wins, losses: user.losses,
     zombieKills: user.zombieKills,
-    skins: Object.keys(WEAPON_SKINS).filter(k => level >= WEAPON_SKINS[k]),
+    skins: Object.keys(WEAPON_SKINS).filter(k => skinUnlocked(user, k)),
+    coins: user.coins,
+    owned: { chars: [...user.owned.chars], skins: [...user.owned.skins], weapons: [...user.owned.weapons] },
+    equipped: { ...user.equipped },
   };
 }
 function cleanWeaponSkin(v, username) {
@@ -106,18 +150,36 @@ function cleanWeaponSkin(v, username) {
   if (!username) return 'padrao'; // convidado: sem progresso, so a padrao
   const user = accounts.users[String(username).toLowerCase()];
   if (!user) return 'padrao';
-  return levelForXp(ensureProgress(user).xp) >= WEAPON_SKINS[skin] ? skin : 'padrao';
+  ensureProgress(user);
+  return skinUnlocked(user, skin) ? skin : 'padrao';
 }
-function awardXp(username, amount) {
-  if (!username || !amount) return null;
+function cleanChar(v, username) {
+  const char = SHOP_CATALOG.chars[v] !== undefined ? v : 'camo';
+  if (!username) return FREE_CHARS.includes(char) ? char : 'camo'; // convidado: so gratis
+  const user = accounts.users[String(username).toLowerCase()];
+  if (!user) return 'camo';
+  ensureProgress(user);
+  return charUnlocked(user, char) ? char : user.equipped.char;
+}
+function loadoutOf(username) {
+  if (!username) return { primary: 'm4', secondary: null };
+  const user = accounts.users[String(username).toLowerCase()];
+  if (!user) return { primary: 'm4', secondary: null };
+  ensureProgress(user);
+  return { primary: user.equipped.primary, secondary: user.equipped.secondary };
+}
+function awardXp(username, amount, coins = 0) {
+  if (!username || (!amount && !coins)) return null;
   const user = accounts.users[String(username).toLowerCase()];
   if (!user) return null;
   ensureProgress(user);
   const before = levelForXp(user.xp);
-  user.xp += amount;
+  user.xp += amount || 0;
+  user.coins += coins || 0; // moeda do jogo ganha jogando
   saveAccounts();
   const profile = profileOf(user);
-  profile.gained = amount;
+  profile.gained = amount || 0;
+  profile.gainedCoins = coins || 0;
   profile.leveledUp = profile.level > before;
   return profile;
 }
@@ -144,13 +206,58 @@ function handleAuth(req, res, url) {
   }
   if (url === '/api/ranking' && req.method === 'GET') {
     // ranking simples: so nome, nivel e estatisticas de jogo (nada sensivel)
-    const ranking = Object.values(accounts.users).map(u => profileOf(u))
+    const ranking = Object.values(accounts.users).map(u => {
+        const pr = profileOf(u);
+        return { username: pr.username, level: pr.level, xp: pr.xp,
+          kills: pr.kills, deaths: pr.deaths, wins: pr.wins, losses: pr.losses,
+          zombieKills: pr.zombieKills };
+      })
       .sort((a, b) => b.xp - a.xp || b.kills - a.kills).slice(0, 10);
     return jsonRes(res, 200, { ok: true, ranking });
   }
   if (req.method !== 'POST') return jsonRes(res, 405, { ok: false, error: 'Método não permitido' });
   readJsonBody(req, (body) => {
     if (!body) return jsonRes(res, 400, { ok: false, error: 'Dados inválidos' });
+    if (url === '/api/buy' || url === '/api/equip') {
+      const buyerName = userForToken(String(body.token || ''));
+      if (!buyerName)
+        return jsonRes(res, 401, { ok: false, error: 'Compras e inventário precisam de conta. Cria uma grátis no lobby!' });
+      const user = accounts.users[buyerName.toLowerCase()];
+      ensureProgress(user);
+      if (url === '/api/buy') {
+        const [cat, item] = String(body.item || '').split(':');
+        const price = SHOP_CATALOG[cat] ? SHOP_CATALOG[cat][item] : undefined;
+        if (price === undefined) return jsonRes(res, 400, { ok: false, error: 'Item não existe na loja.' });
+        if (cat === 'skins' && skinUnlocked(user, item))
+          return jsonRes(res, 200, { ok: true, already: true, profile: profileOf(user) });
+        if (user.owned[cat].includes(item))
+          return jsonRes(res, 200, { ok: true, already: true, profile: profileOf(user) });
+        if (user.coins < price)
+          return jsonRes(res, 402, { ok: false, error: 'Moedas insuficientes: você tem ' + user.coins + ' e o item custa ' + price + '. Joga partidas para ganhar mais!' });
+        user.coins -= price;
+        user.owned[cat].push(item);
+        saveAccounts();
+        return jsonRes(res, 200, { ok: true, profile: profileOf(user) });
+      }
+      const slot = String(body.slot || ''), value = String(body.value || '');
+      if (slot === 'char') {
+        if (!charUnlocked(user, value)) return jsonRes(res, 403, { ok: false, error: 'Personagem não desbloqueado.' });
+        user.equipped.char = value;
+      } else if (slot === 'wskin') {
+        if (!skinUnlocked(user, value)) return jsonRes(res, 403, { ok: false, error: 'Skin não desbloqueada (nível ou compra).' });
+        user.equipped.wskin = value;
+      } else if (slot === 'primary') {
+        if (!['m4', 'awp'].includes(value) || !user.owned.weapons.includes(value))
+          return jsonRes(res, 403, { ok: false, error: 'Arma principal não desbloqueada.' });
+        user.equipped.primary = value;
+      } else if (slot === 'secondary') {
+        if (value === 'none' || value === '') user.equipped.secondary = null;
+        else if (value === 'deagle' && user.owned.weapons.includes('deagle')) user.equipped.secondary = 'deagle';
+        else return jsonRes(res, 403, { ok: false, error: 'Arma secundária não desbloqueada.' });
+      } else return jsonRes(res, 400, { ok: false, error: 'Slot inválido.' });
+      saveAccounts();
+      return jsonRes(res, 200, { ok: true, profile: profileOf(user) });
+    }
     if (url === '/api/logout') {
       const token = String(body.token || '');
       if (token) { delete accounts.sessions[tokenHash(token)]; saveAccounts(); }
@@ -170,7 +277,7 @@ function handleAuth(req, res, url) {
       accounts.users[id] = {
         username, salt, hash: hashPassword(password, salt),
         createdAt: new Date().toISOString(),
-        kills: 0, deaths: 0, wins: 0, losses: 0, xp: 0, zombieKills: 0,
+        kills: 0, deaths: 0, wins: 0, losses: 0, xp: 0, zombieKills: 0, coins: WELCOME_COINS,
       };
       const token = makeSession(username);
       return jsonRes(res, 201, { ok: true, username, token, profile: profileOf(accounts.users[id]) });
@@ -381,7 +488,7 @@ function allEntities(room) {
 /* Snapshot enxuto (banda do Render grátis é o gargalo: 5 GB/mês).
  * Nome/time/skin/conta vão só no "roster" (join/leave); o snapshot de
  * ~11x/s leva só números em array, com chaves curtas no envelope. */
-const WEAPON_CODE = { m4: 0, awp: 1, deagle: 2 };
+const WEAPON_CODE = { m4: 0, awp: 1, deagle: 2, faca: 3 };
 function leanState(e, now) {
   return [e.id,
     Math.round(e.x * 20) / 20, Math.round(e.y * 20) / 20, Math.round(e.z * 20) / 20,
@@ -437,7 +544,8 @@ function applyDamage(room, attacker, victim, dmg, headshot, weapon) {
     if (vicUser) { ensureProgress(vicUser); vicUser.deaths++; statsDirty = true; }
     if (statsDirty) saveAccounts();
     if (atkUser) {
-      const prof = awardXp(attacker.accountName, victim.zombie ? 6 : 10);
+      const prof = awardXp(attacker.accountName, victim.zombie ? 6 : 10,
+        (victim.zombie ? 8 : 15) + (headshot ? 5 : 0));
       if (prof && attacker.ws && attacker.ws.readyState === 1)
         attacker.ws.send(JSON.stringify({ t: 'xp', profile: prof }));
     }
@@ -517,7 +625,7 @@ function endZombie(room, win, now) {
     if (!p.accountName) continue;
     const user = accounts.users[p.accountName.toLowerCase()];
     if (user) { ensureProgress(user); if (win) user.wins++; else user.losses++; saveAccounts(); }
-    const prof = awardXp(p.accountName, win ? 200 : 15 * z.wave);
+    const prof = awardXp(p.accountName, win ? 200 : 15 * z.wave, win ? 400 : 80);
     if (prof && p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'xp', profile: prof }));
   }
   broadcast(room, {
@@ -538,7 +646,7 @@ function tickZombieRoom(room, now) {
       z.phase = 'intermission'; z.nextAt = now + 6000;
       for (const p of room.players.values()) {
         if (!p.accountName) continue;
-        const prof = awardXp(p.accountName, 25 + z.wave * 5);
+        const prof = awardXp(p.accountName, 25 + z.wave * 5, 60 + z.wave * 10);
         if (prof && p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'xp', profile: prof }));
       }
       broadcast(room, {
@@ -703,7 +811,8 @@ setInterval(() => {
           if (p.team === winner) user.wins++; else user.losses++;
           saveAccounts();
         }
-        const prof = awardXp(p.accountName, winner === null ? 60 : (p.team === winner ? 100 : 40));
+        const prof = awardXp(p.accountName, winner === null ? 60 : (p.team === winner ? 100 : 40),
+          winner === null ? 150 : (p.team === winner ? 250 : 100));
         if (prof && p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'xp', profile: prof }));
       }
       room.score = { alpha: 0, bravo: 0 };
@@ -793,7 +902,7 @@ wss.on('connection', (ws) => {
         account: !!accountUser, accountName: accountUser || null, ping: null,
         wskin: cleanWeaponSkin(m.wskin, accountUser), zombie: false,
         blindUntil: 0, chatTimes: [],
-        name: accountUser || cleanName(m.name), skin: cleanSkin(m.skin),
+        name: accountUser || cleanName(m.name), skin: cleanChar(m.skin, accountUser),
         x: s.x, y: 0, z: s.z, yaw: team === 'alpha' ? 0 : Math.PI, pitch: 0,
         hp: 100, armor: 100, alive: true, weapon: 'm4', moving: 0,
         kills: 0, deaths: 0, respawnAt: 0, protectUntil: Date.now() + 1500,
@@ -804,7 +913,8 @@ wss.on('connection', (ws) => {
         t: 'welcome', id: me.id, team, room: code, map: room.map, mode: room.mode,
         x: me.x, z: me.z, yaw: me.yaw,
         score: room.score, endsAt: room.endsAt, humans: room.players.size,
-        name: me.name, account: me.account, wskin: me.wskin,
+        name: me.name, account: me.account, wskin: me.wskin, skin: me.skin,
+        loadout: loadoutOf(accountUser),
         profile: accountUser ? profileOf(accounts.users[accountUser.toLowerCase()]) : null,
         zombie: room.mode === 'zombie' && room.zombie
           ? { wave: room.zombie.wave, phase: room.zombie.phase, totalWaves: ZOMBIE_WAVES } : null,
@@ -837,6 +947,7 @@ wss.on('connection', (ws) => {
       if (!victim || victim.team === me.team) return;
       const dist = Math.hypot(victim.x - me.x, victim.z - me.z);
       if (dist > 130) return;
+      if (String(m.weapon || '') === 'faca' && dist > 3.2) return; // faca: só corpo a corpo
       const res = applyDamage(room, me, victim, +m.dmg || 10, !!m.headshot, String(m.weapon || me.weapon).slice(0, 12));
       if (res) ws.send(JSON.stringify({ t: 'hitok', headshot: !!m.headshot, killed: res.killed }));
     } else if (m.t === 'chat' || m.t === 'quick') {
