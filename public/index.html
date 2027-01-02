@@ -46,9 +46,9 @@
   <div id="place">PRAÇA DE TREINAMENTO<br><span>Setor B · Corredor Central</span></div>
 
   <div id="scorebar">
-    <div class="team alpha"><span class="teamIcon"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></span>ALPHA <b id="scoreAlpha">0</b></div>
+    <div class="team alpha"><span class="teamIcon"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></span><span id="teamAlphaName">ALPHA</span> <b id="scoreAlpha">0</b></div>
     <div id="clock"><b id="timer">5:00</b><span id="roundChip">Rodada 1</span><span id="roomChip">Sala GERAL</span></div>
-    <div class="team bravo"><b id="scoreBravo">0</b> BRAVO<span class="teamIcon"><svg class="ic" aria-hidden="true"><use href="#i-diamond"/></svg></span></div>
+    <div class="team bravo"><b id="scoreBravo">0</b> <span id="teamBravoName">BRAVO</span><span class="teamIcon"><svg class="ic" aria-hidden="true"><use href="#i-diamond"/></svg></span></div>
   </div>
   <div id="scoreProg"><i id="scoreProgFill"></i></div>
 
@@ -64,6 +64,23 @@
   <div id="dmgDir" class="hidden"><i></i></div>
   <div id="lowHp" class="hidden"></div>
   <div id="centerMsg"></div>
+  <div id="waveBanner" class="hidden"></div>
+  <div id="flashFx" class="hidden"></div>
+  <div id="chatBox">
+    <div id="chatMsgs"></div>
+    <div id="quickRow">
+      <button type="button" data-quick="0">Avança!</button>
+      <button type="button" data-quick="1">Cobertura!</button>
+      <button type="button" data-quick="2">Inimigo aqui!</button>
+      <button type="button" data-quick="3">Boa!</button>
+      <button type="button" data-quick="4">Recua!</button>
+      <button type="button" data-quick="5">Ajuda aqui!</button>
+    </div>
+    <div id="chatForm" class="hidden">
+      <input id="chatInput" maxlength="120" placeholder="Mensagem para a sala… (Enter envia, Esc fecha)" autocomplete="off">
+      <button id="chatSend" type="button">Enviar</button>
+    </div>
+  </div>
 
   <div id="vitals">
     <div class="vrow"><span class="plus">+</span><b id="hpNum">100</b><div class="bar"><i id="hpBar"></i></div></div>
@@ -71,10 +88,9 @@
     <div class="vrow small"><span class="shield"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></span><span>COLETE <b id="armorNum">100</b></span><div class="bar armor"><i id="armorBar"></i></div></div>
     <div id="moneyRow"><svg class="ic moneyIc" aria-hidden="true"><use href="#i-money"/></svg> <b id="money">$800</b></div>
     <div id="invRow">
-      <span class="invSlot"><svg class="ic" aria-hidden="true"><use href="#i-nade"/></svg><small>×<b id="nades">1</b></small></span>
-      <span class="invSlot"><svg class="ic" aria-hidden="true"><use href="#i-flash"/></svg><small>×1</small></span>
-      <span class="invSlot key">4</span>
-      <span class="invSlot key">5</span>
+      <button type="button" class="invSlot" id="invHe" title="Granada HE (G)"><svg class="ic" aria-hidden="true"><use href="#i-nade"/></svg><small>HE ×<b id="nades">1</b></small></button>
+      <button type="button" class="invSlot" id="invSmoke" title="Granada de fumaça (H)"><svg class="ic" aria-hidden="true"><use href="#i-nade"/></svg><small>Fumaça ×<b id="smokes">1</b></small></button>
+      <button type="button" class="invSlot" id="invFlash" title="Granada de luz/flash (F)"><svg class="ic" aria-hidden="true"><use href="#i-flash"/></svg><small>Flash ×<b id="flashes">1</b></small></button>
     </div>
   </div>
 
@@ -91,6 +107,7 @@
     <button id="inviteBtn" title="Copiar convite da sala"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Convite</button>
     <button id="scoreBtn" title="Placar (segurar TAB)" aria-label="Placar"><svg class="ic" aria-hidden="true"><use href="#i-trophy"/></svg></button>
     <button id="shopBtnHud" title="Loja (B)" aria-label="Loja"><svg class="ic" aria-hidden="true"><use href="#i-cart"/></svg></button>
+    <button id="chatBtn" title="Chat (Enter)" aria-label="Chat">Chat</button>
   </div>
 
   <!-- Controles de toque -->
@@ -102,7 +119,9 @@
     <button id="aimBtn" aria-label="Mirar"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg></button>
     <button id="swapBtn" aria-label="Trocar de arma"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg></button>
     <button id="crouchBtn" aria-label="Agachar"><svg class="ic" aria-hidden="true"><use href="#i-jump"/></svg></button>
-    <button id="nadeBtn" aria-label="Granada"><svg class="ic" aria-hidden="true"><use href="#i-nade"/></svg></button>
+    <button id="nadeBtn" aria-label="Granada HE"><svg class="ic" aria-hidden="true"><use href="#i-nade"/></svg></button>
+    <button id="smokeBtn" aria-label="Granada de fumaça">Fumaça</button>
+    <button id="flashBtn" aria-label="Granada de luz">Flash</button>
   </div>
 </div>
 
@@ -112,11 +131,11 @@
     <h2><svg class="ic" aria-hidden="true"><use href="#i-trophy"/></svg> PLACAR <span id="sbRoom"></span></h2>
     <div class="sbCols">
       <div class="sbTeam alpha">
-        <h3>ALPHA <b id="sbScoreAlpha">0</b></h3>
+        <h3><span id="sbAlphaName">ALPHA</span> <b id="sbScoreAlpha">0</b></h3>
         <table><thead><tr><th>Jogador</th><th>K</th><th>D</th><th>Ping</th></tr></thead><tbody id="sbAlpha"></tbody></table>
       </div>
       <div class="sbTeam bravo">
-        <h3>BRAVO <b id="sbScoreBravo">0</b></h3>
+        <h3><span id="sbBravoName">BRAVO</span> <b id="sbScoreBravo">0</b></h3>
         <table><thead><tr><th>Jogador</th><th>K</th><th>D</th><th>Ping</th></tr></thead><tbody id="sbBravo"></tbody></table>
       </div>
     </div>
@@ -189,6 +208,8 @@
     <button data-buy="deagle"><b>Desert Eagle</b><span>Pistola pesada</span><em>$700</em></button>
     <button data-buy="armor"><b>Colete</b><span>Restaura o colete p/ 100</span><em>$650</em></button>
     <button data-buy="nade"><b>Granada HE</b><span>Explosiva (tecla G)</span><em>$300</em></button>
+    <button data-buy="smoke"><b>Granada de Fumaça</b><span>Nuvem que bloqueia a visão (tecla H)</span><em>$250</em></button>
+    <button data-buy="flash"><b>Granada de Luz</b><span>Flash que cega quem olhar (tecla F)</span><em>$250</em></button>
   </div>
   <button id="shopClose">Fechar (B)</button>
 </div>
@@ -218,7 +239,7 @@
         <input id="gateNick" maxlength="18" placeholder="Ex.: AlemaoTec" autocomplete="off">
       </label>
       <button id="gateGuest" class="big guest">ENTRAR COMO CONVIDADO</button>
-      <p class="help">Convidado entra em um toque, sem cadastro. Conta guarda seu nick e suas estatísticas.</p>
+      <p class="help">Convidado entra em um toque, sem cadastro — mas sem progresso salvo. Conta guarda nick, nível, XP, estatísticas e desbloqueia skins da M4.</p>
     </div>
     <p id="gateStatus"></p>
   </div>
@@ -245,6 +266,13 @@
       </div>
     </div>
     <div class="skinPick">
+      <span>Modo de jogo</span>
+      <div class="skinGrid mapGrid" id="modeGrid">
+        <button type="button" data-mode="tdm"><svg class="ic pickIc" aria-hidden="true"><use href="#i-target"/></svg><b>Mata-mata</b><small>Alpha x Bravo 5x5</small></button>
+        <button type="button" data-mode="zombie"><svg class="ic pickIc" aria-hidden="true"><use href="#i-skull"/></svg><b>Zumbi</b><small>Cooperativo · 10 ondas</small></button>
+      </div>
+    </div>
+    <div class="skinPick">
       <span>Escolha o mapa</span>
       <div class="skinGrid mapGrid" id="mapGrid">
         <button type="button" data-map="praca"><svg class="ic pickIc" aria-hidden="true"><use href="#i-city"/></svg><b>Praça</b><small>Treinamento</small></button>
@@ -259,17 +287,33 @@
         <button type="button" data-quality="light"><b>Leve</b><small>Celular fraco · mais FPS</small></button>
       </div>
     </div>
+    <div class="skinPick">
+      <span>Skin da M4 <small id="wskinHint">(desbloqueia subindo de nível com conta)</small></span>
+      <div class="skinGrid wskinGrid" id="wskinGrid">
+        <button type="button" data-wskin="padrao"><b>Padrão</b><small>Nível 1</small></button>
+        <button type="button" data-wskin="deserto"><b>Deserto</b><small>Nível 2</small></button>
+        <button type="button" data-wskin="neon"><b>Neon</b><small>Nível 3</small></button>
+        <button type="button" data-wskin="ouro"><b>Ouro</b><small>Nível 5</small></button>
+        <button type="button" data-wskin="lava"><b>Lava</b><small>Nível 7</small></button>
+      </div>
+    </div>
     <label>Código da sala
       <input id="roomCode" maxlength="16" placeholder="GERAL" autocomplete="off" autocapitalize="characters">
     </label>
     <div id="playerCard">
       <span class="pcAvatar"><svg class="ic" aria-hidden="true"><use href="#i-helmet"/></svg></span>
-      <div class="pcInfo"><b id="pcNick">Convidado</b><small id="pcSub">Jogando como convidado</small></div>
+      <div class="pcInfo"><b id="pcNick">Convidado</b><small id="pcSub">Jogando como convidado</small>
+      <div id="xpBarWrap" class="hidden"><i id="xpBar"></i></div>
+      <small id="pcStats"></small></div>
       <span id="pcSkin">Camuflado</span>
     </div>
     <div class="skinPick">
       <span>Salas abertas <button type="button" id="refreshRooms" class="miniBtn">Atualizar</button></span>
       <div id="roomsList"><p class="roomsEmpty">Procurando salas…</p></div>
+    </div>
+    <div class="skinPick">
+      <span>Ranking dos jogadores <button type="button" id="refreshRanking" class="miniBtn">Atualizar</button></span>
+      <div id="rankingList"><p class="roomsEmpty">Carregando ranking…</p></div>
     </div>
     <button id="createRoomBtn" class="big alt">CRIAR MINHA SALA</button>
     <button id="quickBtn" class="big"><svg class="ic playIc" aria-hidden="true"><use href="#i-play"/></svg> ENTRAR RÁPIDO — SALA GERAL</button>
@@ -279,15 +323,41 @@
       <button id="settingsBtnMenu"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg> Configurações</button>
     </div>
     <div class="menuRow">
+      <button id="helpBtnMenu">Como jogar</button>
+    </div>
+    <div class="menuRow">
       <button id="soundBtnMenu"><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg> Som ligado</button>
       <button id="copyInviteMenu"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg> Copiar convite</button>
     </div>
     <p id="menuStatus"></p>
     <p class="credits">Modelos 3D livres (CC0): soldados e armas de <b>Quaternius</b> (Poly Pizza) e <b>Mint</b> (soldado 2ª Guerra e operações especiais). Loader glTF do three.js (MIT). Mapa Favela: cenário procedural próprio, inspirado no modelo CC BY “Slum Area Village Lowpoly”, de 00amza (Sketchfab).</p>
     <div class="help">
-      <div><b>PC:</b> WASD andar · mouse mirar · clique atirar · R recarregar · B loja · G granada · Shift correr · Ctrl/C agachar · Espaço pular · segurar TAB = placar</div>
-      <div><b>Celular:</b> joystick esquerdo · arrastar p/ mirar · botão de tiro · vire o aparelho deitado</div>
+      <div><b>PC:</b> WASD andar · mouse mirar · clique atirar · R recarregar · B loja · G granada HE · H fumaça · F flash · Enter chat · Shift correr · Ctrl/C agachar · Espaço pular · segurar TAB = placar</div>
+      <div><b>Celular:</b> joystick esquerdo · arrastar p/ mirar · botão de tiro · botões de granada/fumaça/flash e chat · vire o aparelho deitado</div>
+      <div><b>Modos:</b> Mata-mata Alpha x Bravo ou Zumbi cooperativo em 10 ondas com a equipe.</div>
     </div>
+  </div>
+</div>
+
+<div id="help" class="hidden">
+  <div class="menuCard settingsCard helpCard">
+    <h2>Como jogar</h2>
+    <div class="helpBody">
+      <h3>Modos</h3>
+      <p><b>Mata-mata em equipe:</b> Alpha x Bravo, 5x5 com bots completando. Vença no placar de abates em 5 minutos.</p>
+      <p><b>Zumbi cooperativo:</b> você e sua equipe (humanos + bots aliados) contra 10 ondas de zumbis. Cada onda vem maior, mais forte e mais rápida. Sobreviva a todas para vencer; se a equipe inteira cair, acabou. Entre as ondas dá para comprar na loja e a equipe recupera vida.</p>
+      <h3>PC</h3>
+      <p>WASD andar · mouse mirar · botão esquerdo atirar · botão direito mirar (ADS) · Shift correr · Ctrl ou C agachar · Espaço pular · R recarregar · 1/2/Q trocar de arma · B loja · G granada HE · H fumaça · F flash · Enter chat · segurar TAB placar · M som.</p>
+      <h3>Celular</h3>
+      <p>Joystick esquerdo para andar (empurre até o fim para correr) · arrastar na tela para mirar · botões de tiro, mira, pulo, recarga, agachar, trocar de arma, granada HE, fumaça, flash e chat. Vire o aparelho deitado para enxergar mais.</p>
+      <h3>Granadas</h3>
+      <p><b>HE</b> explode e causa dano. <b>Fumaça</b> cria uma nuvem que bloqueia a visão dos bots. <b>Flash</b> cega por instantes quem estiver olhando para o estouro — vire de costas para escapar.</p>
+      <h3>Conta, nível e skins</h3>
+      <p>Com conta, abates, vitórias e ondas rendem XP e sobem seu nível, desbloqueando skins da M4 (Deserto, Neon, Ouro e Lava). Convidado joga tudo, mas sem progresso salvo. Aviso: o servidor grátis tem disco temporário, então conta e progresso podem resetar numa atualização do jogo.</p>
+      <h3>Chat</h3>
+      <p>Enter (ou o botão Chat) abre a conversa da sala. Os comandos rápidos — Avança!, Cobertura!, Inimigo aqui!, Boa! — vão em um toque.</p>
+    </div>
+    <button id="helpClose" class="big">FECHAR</button>
   </div>
 </div>
 
@@ -296,6 +366,7 @@
     <h2><svg class="ic pauseIc" aria-hidden="true"><use href="#i-pause"/></svg> Pausado</h2>
     <button id="resumeBtn" class="big">VOLTAR AO JOGO</button>
     <button id="settingsBtnPause" class="big alt">CONFIGURAÇÕES</button>
+    <button id="helpBtnPause" class="big alt">COMO JOGAR</button>
     <button id="leaveBtn" class="big alt">SAIR DA SALA</button>
   </div>
 </div>
