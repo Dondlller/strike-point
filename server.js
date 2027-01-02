@@ -78,6 +78,49 @@ function authLimited(key) {
   rec.n++;
   return rec.n > 12;
 }
+/* Progresso da conta: XP, abates, mortes, vitorias e nivel derivado.
+ * Contas antigas (sem os campos) sao normalizadas na leitura. O disco
+ * gratis e temporario: progresso pode resetar num deploy (avisado no jogo). */
+const WEAPON_SKINS = { padrao: 1, deserto: 2, neon: 3, ouro: 5, lava: 7 };
+function levelForXp(xp) { return Math.floor(Math.sqrt(Math.max(0, xp || 0) / 100)) + 1; }
+function xpForLevel(level) { return 100 * (level - 1) * (level - 1); }
+function ensureProgress(user) {
+  if (!user) return null;
+  for (const k of ['kills', 'deaths', 'wins', 'losses', 'xp', 'zombieKills'])
+    if (typeof user[k] !== 'number' || !isFinite(user[k])) user[k] = 0;
+  return user;
+}
+function profileOf(user) {
+  ensureProgress(user);
+  const level = levelForXp(user.xp);
+  return {
+    username: user.username, level, xp: user.xp,
+    xpNext: xpForLevel(level + 1), xpLevelStart: xpForLevel(level),
+    kills: user.kills, deaths: user.deaths, wins: user.wins, losses: user.losses,
+    zombieKills: user.zombieKills,
+    skins: Object.keys(WEAPON_SKINS).filter(k => level >= WEAPON_SKINS[k]),
+  };
+}
+function cleanWeaponSkin(v, username) {
+  const skin = WEAPON_SKINS[v] ? v : 'padrao';
+  if (!username) return 'padrao'; // convidado: sem progresso, so a padrao
+  const user = accounts.users[String(username).toLowerCase()];
+  if (!user) return 'padrao';
+  return levelForXp(ensureProgress(user).xp) >= WEAPON_SKINS[skin] ? skin : 'padrao';
+}
+function awardXp(username, amount) {
+  if (!username || !amount) return null;
+  const user = accounts.users[String(username).toLowerCase()];
+  if (!user) return null;
+  ensureProgress(user);
+  const before = levelForXp(user.xp);
+  user.xp += amount;
+  saveAccounts();
+  const profile = profileOf(user);
+  profile.gained = amount;
+  profile.leveledUp = profile.level > before;
+  return profile;
+}
 function readJsonBody(req, cb) {
   let body = '';
   req.on('data', (chunk) => { body += chunk; if (body.length > 8192) req.destroy(); });
@@ -95,7 +138,15 @@ function handleAuth(req, res, url) {
   if (url === '/api/me' && req.method === 'GET') {
     const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     const username = userForToken(token);
-    return jsonRes(res, username ? 200 : 401, username ? { ok: true, username } : { ok: false, error: 'Sessão expirada' });
+    return jsonRes(res, username ? 200 : 401, username
+      ? { ok: true, username, profile: profileOf(accounts.users[username.toLowerCase()]) }
+      : { ok: false, error: 'Sessão expirada' });
+  }
+  if (url === '/api/ranking' && req.method === 'GET') {
+    // ranking simples: so nome, nivel e estatisticas de jogo (nada sensivel)
+    const ranking = Object.values(accounts.users).map(u => profileOf(u))
+      .sort((a, b) => b.xp - a.xp || b.kills - a.kills).slice(0, 10);
+    return jsonRes(res, 200, { ok: true, ranking });
   }
   if (req.method !== 'POST') return jsonRes(res, 405, { ok: false, error: 'Método não permitido' });
   readJsonBody(req, (body) => {
@@ -118,10 +169,11 @@ function handleAuth(req, res, url) {
       const salt = crypto.randomBytes(16).toString('hex');
       accounts.users[id] = {
         username, salt, hash: hashPassword(password, salt),
-        createdAt: new Date().toISOString(), kills: 0, deaths: 0,
+        createdAt: new Date().toISOString(),
+        kills: 0, deaths: 0, wins: 0, losses: 0, xp: 0, zombieKills: 0,
       };
       const token = makeSession(username);
-      return jsonRes(res, 201, { ok: true, username, token });
+      return jsonRes(res, 201, { ok: true, username, token, profile: profileOf(accounts.users[id]) });
     }
     if (url === '/api/login') {
       const user = accounts.users[id];
@@ -132,7 +184,7 @@ function handleAuth(req, res, url) {
       const ok = !!user && candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
       if (!ok) return jsonRes(res, 401, { ok: false, error: 'Usuário ou senha errados' });
       const token = makeSession(user.username);
-      return jsonRes(res, 200, { ok: true, username: user.username, token });
+      return jsonRes(res, 200, { ok: true, username: user.username, token, profile: profileOf(user) });
     }
     return jsonRes(res, 404, { ok: false, error: 'Não encontrado' });
   });
@@ -222,12 +274,20 @@ let nextId = 1;
 
 const MAPS = ['praca', 'favela'];
 function cleanMap(v) { return MAPS.includes(v) ? v : 'praca'; }
-function makeRoom(code, map) {
+const MODES = ['tdm', 'zombie'];
+function cleanMode(v) { return MODES.includes(v) ? v : 'tdm'; }
+const ZOMBIE_WAVES = 10;
+function makeRoom(code, map, mode) {
+  const m = cleanMode(mode);
   return {
-    code, map: cleanMap(map), players: new Map(), bots: new Map(),
+    code, map: cleanMap(map), mode: m, players: new Map(), bots: new Map(),
     score: { alpha: 0, bravo: 0 },
     endsAt: Date.now() + MATCH_MS,
-    botSeq: 0,
+    botSeq: 0, smokes: [],
+    // modo zumbi: ondas cooperativas (humanos+aliados Alpha x zumbis Bravo)
+    zombie: m === 'zombie'
+      ? { wave: 0, phase: 'intermission', nextAt: Date.now() + 3000, totalKills: 0, overAt: 0 }
+      : null,
   };
 }
 function cleanRoomCode(raw) {
@@ -265,14 +325,47 @@ function makeBot(room, team) {
     name: (team === 'alpha' ? 'Alpha_' : 'Bravo_') + String(room.botSeq).padStart(2, '0'),
     x: s.x, y: 0, z: s.z, yaw: team === 'alpha' ? 0 : Math.PI, pitch: 0,
     hp: 100, armor: 50, alive: true, weapon: 'm4', moving: 0,
-    kills: 0, deaths: 0, respawnAt: 0,
+    kills: 0, deaths: 0, respawnAt: 0, wskin: 'padrao', zombie: false,
+    blindUntil: 0, meleeAt: 0,
     node: nodeIndex(s.x, s.z), targetNode: null, shootAt: 0, strafeDir: 1, strafeAt: 0,
     seenId: null, seenAt: 0, burst: 0, protectUntil: Date.now() + 1500,
   };
   room.bots.set(id, bot);
   return bot;
 }
+const ZOMBIE_SPAWNS = [[0, -52], [-32, -48], [32, -48], [-48, -12], [48, -12],
+  [-48, 24], [48, 24], [-32, -24], [32, -24], [0, -36]];
+function makeZombie(room, wave) {
+  const id = 'b' + (nextId++);
+  const [sx, sz] = ZOMBIE_SPAWNS[Math.floor(Math.random() * ZOMBIE_SPAWNS.length)];
+  room.botSeq++;
+  const hp = 65 + wave * 28;
+  const bot = {
+    id, bot: true, zombie: true, team: 'bravo', skin: 'zumbi', wskin: 'padrao',
+    name: 'Zumbi_' + String(room.botSeq).padStart(2, '0'),
+    x: sx + (Math.random() * 4 - 2), y: 0, z: sz + (Math.random() * 4 - 2),
+    yaw: 0, pitch: 0, hp, maxHp: hp, armor: 0, alive: true, weapon: 'm4', moving: 0,
+    kills: 0, deaths: 0, respawnAt: 0, blindUntil: 0, meleeAt: 0,
+    speed: Math.min(4.6, 2.55 + wave * 0.18), dmg: 8 + wave * 1.4,
+    node: nodeIndex(sx, sz), targetNode: null, shootAt: 0, strafeDir: 1, strafeAt: 0,
+    seenId: null, seenAt: 0, burst: 0, protectUntil: 0,
+    staggerSeed: Math.random() * 10,
+  };
+  room.bots.set(id, bot);
+  return bot;
+}
 function balanceBots(room) {
+  if (room.mode === 'zombie') {
+    // cooperativo: humanos + bots aliados completam o Alpha (ate 5);
+    // os zumbis (Bravo) sao gerenciados pelas ondas, nao pelo balanceamento
+    while (teamCount(room, 'alpha') < TEAM_SIZE) makeBot(room, 'alpha');
+    while (teamCount(room, 'alpha') > TEAM_SIZE) {
+      const bots = [...room.bots.values()].filter(b => b.team === 'alpha' && !b.zombie);
+      if (!bots.length) break;
+      room.bots.delete(bots[bots.length - 1].id);
+    }
+    return;
+  }
   for (const team of ['alpha', 'bravo']) {
     while (teamCount(room, team) < TEAM_SIZE) makeBot(room, team);
     while (teamCount(room, team) > TEAM_SIZE) {
@@ -303,6 +396,9 @@ function rosterOf(room) {
   return allEntities(room).map(e => ({
     id: e.id, name: e.name, team: e.team, bot: !!e.bot,
     skin: e.skin || 'camo', account: !!e.account,
+    wskin: e.wskin || 'padrao', zombie: !!e.zombie,
+    level: e.accountName && accounts.users[e.accountName.toLowerCase()]
+      ? levelForXp(ensureProgress(accounts.users[e.accountName.toLowerCase()]).xp) : 0,
   }));
 }
 function sendRoster(room) { broadcast(room, { t: 'roster', players: rosterOf(room) }); }
@@ -325,22 +421,37 @@ function applyDamage(room, attacker, victim, dmg, headshot, weapon) {
     victim.ws.send(JSON.stringify({ t: 'hurt', from: attacker.id, x: Math.round(attacker.x * 10) / 10, z: Math.round(attacker.z * 10) / 10, dmg: Math.round(dmg), hp: Math.max(0, Math.round(victim.hp)), armor: Math.max(0, Math.round(victim.armor)) }));
   if (victim.hp <= 0) {
     victim.hp = 0; victim.alive = false; victim.deaths++;
-    victim.respawnAt = Date.now() + 2200;
+    // zumbi nao renasce sozinho (a onda acaba quando todos caem);
+    // humano no zumbi volta em 5s, aliado em 8s, mata-mata em 2,2s
+    victim.respawnAt = victim.zombie ? 0
+      : Date.now() + (room.mode === 'zombie' ? (victim.bot ? 8000 : 5000) : 2200);
     attacker.kills++;
     let statsDirty = false;
-    if (attacker.account && accounts.users[attacker.name.toLowerCase()]) {
-      accounts.users[attacker.name.toLowerCase()].kills++; statsDirty = true;
+    const atkUser = attacker.accountName && accounts.users[attacker.accountName.toLowerCase()];
+    const vicUser = victim.accountName && accounts.users[victim.accountName.toLowerCase()];
+    if (atkUser) {
+      ensureProgress(atkUser); atkUser.kills++;
+      if (victim.zombie) atkUser.zombieKills++;
+      statsDirty = true;
     }
-    if (victim.account && accounts.users[victim.name.toLowerCase()]) {
-      accounts.users[victim.name.toLowerCase()].deaths++; statsDirty = true;
-    }
+    if (vicUser) { ensureProgress(vicUser); vicUser.deaths++; statsDirty = true; }
     if (statsDirty) saveAccounts();
-    room.score[attacker.team]++;
+    if (atkUser) {
+      const prof = awardXp(attacker.accountName, victim.zombie ? 6 : 10);
+      if (prof && attacker.ws && attacker.ws.readyState === 1)
+        attacker.ws.send(JSON.stringify({ t: 'xp', profile: prof }));
+    }
+    if (room.mode === 'zombie') {
+      if (victim.zombie) { room.score.alpha++; room.zombie.totalKills++; }
+      room.score.bravo = room.zombie.wave;
+    } else {
+      room.score[attacker.team]++;
+    }
     broadcast(room, {
       t: 'kill', killer: attacker.name, killerId: attacker.id, killerTeam: attacker.team,
       victim: victim.name, victimId: victim.id, victimTeam: victim.team,
       headshot: !!headshot, weapon: weapon || attacker.weapon,
-      score: room.score,
+      zombie: !!victim.zombie, score: room.score,
     });
     return { killed: true };
   }
@@ -362,16 +473,144 @@ function segHitsBox(x1, z1, x2, z2, b) {
   }
   return false;
 }
-function hasLOS(a, b) {
+function segNearPoint(x1, z1, x2, z2, px, pz, r) {
+  const dx = x2 - x1, dz = z2 - z1;
+  const len2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / len2));
+  const cx = x1 + dx * t, cz = z1 + dz * t;
+  return Math.hypot(px - cx, pz - cz) < r;
+}
+function hasLOS(a, b, room) {
   for (const box of LOS_BLOCKS) if (segHitsBox(a.x, a.z, b.x, b.z, box)) return false;
+  // nuvem de fumaca bloqueia a visao dos bots (e a linha de tiro da IA)
+  if (room && room.smokes) {
+    const now = Date.now();
+    for (const sm of room.smokes)
+      if (sm.until > now && segNearPoint(a.x, a.z, b.x, b.z, sm.x, sm.z, 4.4)) return false;
+  }
   return true;
+}
+
+/* ---------------- Modo zumbi cooperativo ---------------- */
+function zombiesAlive(room) {
+  let n = 0;
+  for (const b of room.bots.values()) if (b.zombie && b.alive) n++;
+  return n;
+}
+function startWave(room, wave, now) {
+  const z = room.zombie;
+  z.wave = wave; z.phase = 'fight';
+  for (const [id, b] of room.bots) if (b.zombie) room.bots.delete(id);
+  const count = Math.min(14, 4 + wave * 2);
+  for (let i = 0; i < count; i++) makeZombie(room, wave);
+  room.score.bravo = wave;
+  // respiro entre ondas: equipe recupera parte da vida
+  for (const e of allEntities(room))
+    if (e.team === 'alpha' && e.alive) e.hp = Math.min(100, e.hp + 35);
+  broadcast(room, { t: 'wave', wave, count, totalWaves: ZOMBIE_WAVES, score: room.score });
+  sendRoster(room);
+}
+function endZombie(room, win, now) {
+  const z = room.zombie;
+  z.phase = 'over'; z.overAt = now + 9000;
+  for (const p of room.players.values()) {
+    if (!p.accountName) continue;
+    const user = accounts.users[p.accountName.toLowerCase()];
+    if (user) { ensureProgress(user); if (win) user.wins++; else user.losses++; saveAccounts(); }
+    const prof = awardXp(p.accountName, win ? 200 : 15 * z.wave);
+    if (prof && p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'xp', profile: prof }));
+  }
+  broadcast(room, {
+    t: 'zombieover', win: !!win, wave: z.wave, totalWaves: ZOMBIE_WAVES,
+    kills: z.totalKills, score: room.score,
+  });
+}
+function tickZombieRoom(room, now) {
+  const z = room.zombie;
+  if (!z) return;
+  if (z.phase === 'intermission' && now >= z.nextAt) {
+    startWave(room, z.wave + 1, now);
+  } else if (z.phase === 'fight') {
+    const alphaAlive = allEntities(room).some(e => e.team === 'alpha' && e.alive);
+    if (!alphaAlive) { endZombie(room, false, now); return; }
+    if (zombiesAlive(room) === 0) {
+      if (z.wave >= ZOMBIE_WAVES) { endZombie(room, true, now); return; }
+      z.phase = 'intermission'; z.nextAt = now + 6000;
+      for (const p of room.players.values()) {
+        if (!p.accountName) continue;
+        const prof = awardXp(p.accountName, 25 + z.wave * 5);
+        if (prof && p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'xp', profile: prof }));
+      }
+      broadcast(room, {
+        t: 'waveclear', wave: z.wave, nextIn: 6, totalWaves: ZOMBIE_WAVES, score: room.score,
+      });
+    }
+  } else if (z.phase === 'over' && now >= z.overAt) {
+    z.wave = 0; z.totalKills = 0; z.phase = 'intermission'; z.nextAt = now + 3000;
+    room.score = { alpha: 0, bravo: 0 };
+    for (const [id, b] of room.bots) if (b.zombie) room.bots.delete(id);
+    for (const e of allEntities(room)) {
+      if (e.team !== 'alpha') continue;
+      const sp = spawnPos(room, 'alpha');
+      e.x = sp.x; e.z = sp.z; e.hp = 100; e.armor = e.bot ? 50 : 100;
+      e.alive = true; e.protectUntil = now + 1500;
+      if (e.ws && e.ws.readyState === 1)
+        e.ws.send(JSON.stringify({ t: 'respawn', x: e.x, z: e.z, yaw: 0 }));
+    }
+    broadcast(room, { t: 'round', score: room.score, endsAt: room.endsAt, mode: 'zombie' });
+    sendRoster(room);
+  }
+  room.endsAt = z.phase === 'intermission' ? z.nextAt
+    : z.phase === 'over' ? z.overAt : now + 60000;
+}
+function tickZombieBot(room, bot, now, dt) {
+  if (!bot.alive) return; // onda so acaba quando todos caem
+  bot.moving = 0;
+  let target = null, td = 1e9;
+  for (const e of allEntities(room)) {
+    if (e.team !== 'alpha' || !e.alive) continue;
+    const d = Math.hypot(e.x - bot.x, e.z - bot.z);
+    if (d < td) { td = d; target = e; }
+  }
+  if (!target) return;
+  bot.yaw = Math.atan2(-(target.x - bot.x), -(target.z - bot.z));
+  const blind = now < (bot.blindUntil || 0);
+  if (td < 2.05) {
+    if (!blind && now >= bot.meleeAt) {
+      bot.meleeAt = now + 950;
+      broadcast(room, { t: 'melee', id: bot.id, x: Math.round(bot.x * 10) / 10, z: Math.round(bot.z * 10) / 10 });
+      applyDamage(room, bot, target, bot.dmg, false, 'zumbi');
+    }
+    return;
+  }
+  // anda cambaleando atras do alvo; sem visao, segue pelo grafo de ruas
+  let gx = target.x, gz = target.z;
+  if (!hasLOS(bot, target, room)) {
+    if (bot.targetNode === null || bot.targetNode === undefined)
+      bot.targetNode = nextNodeToward(bot.node, target.z, Math.random);
+    const [nx, nz] = NODES[bot.targetNode];
+    if (Math.hypot(nx - bot.x, nz - bot.z) < 1.4) {
+      bot.node = bot.targetNode;
+      bot.targetNode = nextNodeToward(bot.node, target.z, Math.random);
+    } else { gx = nx; gz = nz; }
+  }
+  const dx = gx - bot.x, dz = gz - bot.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  const stagger = Math.sin(now * 0.004 + bot.staggerSeed * 7) * 0.55;
+  const sp = bot.speed * (blind ? 0.35 : 1);
+  bot.x += ((dx / dist) + (-dz / dist) * stagger * 0.35) * sp * dt;
+  bot.z += ((dz / dist) + (dx / dist) * stagger * 0.35) * sp * dt;
+  bot.x = Math.max(-56, Math.min(56, bot.x));
+  bot.z = Math.max(-56, Math.min(56, bot.z));
+  bot.moving = 1;
 }
 
 /* ---------------- IA dos bots (simulada no servidor) ---------------- */
 function tickBots(room, now, dt) {
   for (const bot of room.bots.values()) {
+    if (bot.zombie) { tickZombieBot(room, bot, now, dt); continue; }
     if (!bot.alive) {
-      if (now >= bot.respawnAt) {
+      if (bot.respawnAt && now >= bot.respawnAt) {
         const s = spawnPos(room, bot.team);
         bot.x = s.x; bot.z = s.z; bot.hp = 100; bot.armor = 50; bot.alive = true;
         bot.protectUntil = now + 1500; bot.seenId = null;
@@ -384,10 +623,11 @@ function tickBots(room, now, dt) {
     for (const e of allEntities(room)) {
       if (e.team === bot.team || !e.alive) continue;
       const d = Math.hypot(e.x - bot.x, e.z - bot.z);
-      if (d < td && d < 42 && hasLOS(bot, e)) { td = d; target = e; }
+      if (d < td && d < 42 && hasLOS(bot, e, room)) { td = d; target = e; }
     }
     if (!target) bot.seenId = null;
     bot.moving = 0;
+    if (now < (bot.blindUntil || 0)) { bot.seenId = null; continue; } // flash: cego por instantes
     if (target && td < 38) {
       bot.yaw = Math.atan2(-(target.x - bot.x), -(target.z - bot.z));
       // strafe curto enquanto troca tiro
@@ -448,10 +688,27 @@ setInterval(() => {
   lastTick = now;
   for (const [code, room] of rooms) {
     if (room.players.size === 0) { rooms.delete(code); continue; }
-    if (now >= room.endsAt) {
+    room.smokes = room.smokes.filter(sm => sm.until > now);
+    if (room.mode === 'zombie') {
+      tickZombieRoom(room, now);
+    } else if (now >= room.endsAt) {
+      // fim da partida: vitoria/derrota e XP na conta de quem jogou
+      const winner = room.score.alpha === room.score.bravo ? null
+        : (room.score.alpha > room.score.bravo ? 'alpha' : 'bravo');
+      for (const p of room.players.values()) {
+        if (!p.accountName) continue;
+        const user = accounts.users[p.accountName.toLowerCase()];
+        if (user && winner) {
+          ensureProgress(user);
+          if (p.team === winner) user.wins++; else user.losses++;
+          saveAccounts();
+        }
+        const prof = awardXp(p.accountName, winner === null ? 60 : (p.team === winner ? 100 : 40));
+        if (prof && p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'xp', profile: prof }));
+      }
       room.score = { alpha: 0, bravo: 0 };
       room.endsAt = now + MATCH_MS;
-      broadcast(room, { t: 'round', score: room.score, endsAt: room.endsAt });
+      broadcast(room, { t: 'round', score: room.score, endsAt: room.endsAt, winner });
     }
     // respawn de humanos
     for (const p of room.players.values()) {
@@ -463,11 +720,17 @@ setInterval(() => {
       }
     }
     tickBots(room, now, dt);
-    broadcast(room, {
+    const snapMsg = {
       t: 'snap', s: [room.score.alpha, room.score.bravo], e: room.endsAt,
       h: room.players.size,
       p: allEntities(room).map(e2 => leanState(e2, now)),
-    });
+    };
+    if (room.mode === 'zombie' && room.zombie) {
+      snapMsg.z = [room.zombie.wave, zombiesAlive(room),
+        room.zombie.phase === 'fight' ? 1 : room.zombie.phase === 'over' ? 2 : 0,
+        room.zombie.totalKills];
+    }
+    broadcast(room, snapMsg);
   }
 }, 90);
 
@@ -495,7 +758,9 @@ wss.on('connection', (ws) => {
         .sort((a, b) => b.players.size - a.players.size)
         .slice(0, 30)
         .map(r => ({
-          code: r.code, map: r.map, humans: r.players.size,
+          code: r.code, map: r.map, mode: r.mode,
+          wave: r.mode === 'zombie' && r.zombie ? r.zombie.wave : 0,
+          humans: r.players.size,
           total: r.players.size + r.bots.size,
           alpha: humanCount(r, 'alpha'), bravo: humanCount(r, 'bravo'),
           names: [...r.players.values()].slice(0, 6).map(p2 => p2.name),
@@ -507,18 +772,27 @@ wss.on('connection', (ws) => {
     if (m.t === 'join' && !me) {
       const code = cleanRoomCode(m.room);
       room = rooms.get(code);
-      if (!room) { room = makeRoom(code, m.map); rooms.set(code, room); }
-      if (room.players.size >= TEAM_SIZE * 2) {
-        ws.send(JSON.stringify({ t: 'error', error: 'Sala cheia (10 jogadores). Escolhe outra no lobby.' }));
+      if (!room) { room = makeRoom(code, m.map, m.mode); rooms.set(code, room); }
+      const capacity = room.mode === 'zombie' ? TEAM_SIZE : TEAM_SIZE * 2;
+      if (room.players.size >= capacity) {
+        ws.send(JSON.stringify({
+          t: 'error',
+          error: room.mode === 'zombie'
+            ? 'Equipe cheia (5 jogadores no modo zumbi). Escolhe outra sala.'
+            : 'Sala cheia (10 jogadores). Escolhe outra no lobby.',
+        }));
         room = null;
         return;
       }
-      const team = humanCount(room, 'alpha') <= humanCount(room, 'bravo') ? 'alpha' : 'bravo';
+      const team = room.mode === 'zombie' ? 'alpha'
+        : (humanCount(room, 'alpha') <= humanCount(room, 'bravo') ? 'alpha' : 'bravo');
       const s = spawnPos(room, team);
       const accountUser = userForToken(m.token);
       me = {
         id: 'p' + (nextId++), ws, bot: false, team,
-        account: !!accountUser, ping: null,
+        account: !!accountUser, accountName: accountUser || null, ping: null,
+        wskin: cleanWeaponSkin(m.wskin, accountUser), zombie: false,
+        blindUntil: 0, chatTimes: [],
         name: accountUser || cleanName(m.name), skin: cleanSkin(m.skin),
         x: s.x, y: 0, z: s.z, yaw: team === 'alpha' ? 0 : Math.PI, pitch: 0,
         hp: 100, armor: 100, alive: true, weapon: 'm4', moving: 0,
@@ -527,10 +801,15 @@ wss.on('connection', (ws) => {
       room.players.set(me.id, me);
       balanceBots(room);
       ws.send(JSON.stringify({
-        t: 'welcome', id: me.id, team, room: code, map: room.map,
+        t: 'welcome', id: me.id, team, room: code, map: room.map, mode: room.mode,
         x: me.x, z: me.z, yaw: me.yaw,
         score: room.score, endsAt: room.endsAt, humans: room.players.size,
-        name: me.name, account: me.account,
+        name: me.name, account: me.account, wskin: me.wskin,
+        profile: accountUser ? profileOf(accounts.users[accountUser.toLowerCase()]) : null,
+        zombie: room.mode === 'zombie' && room.zombie
+          ? { wave: room.zombie.wave, phase: room.zombie.phase, totalWaves: ZOMBIE_WAVES } : null,
+        smokes: room.smokes.filter(sm => sm.until > Date.now())
+          .map(sm => ({ x: sm.x, z: sm.z, left: Math.round((sm.until - Date.now()) / 1000) })),
         roster: rosterOf(room),
       }));
       broadcast(room, { t: 'join', name: me.name, team, humans: room.players.size, map: room.map });
@@ -560,14 +839,60 @@ wss.on('connection', (ws) => {
       if (dist > 130) return;
       const res = applyDamage(room, me, victim, +m.dmg || 10, !!m.headshot, String(m.weapon || me.weapon).slice(0, 12));
       if (res) ws.send(JSON.stringify({ t: 'hitok', headshot: !!m.headshot, killed: res.killed }));
+    } else if (m.t === 'chat' || m.t === 'quick') {
+      // chat da partida + comandos rapidos, com anti-spam por jogador
+      const nowChat = Date.now();
+      me.chatTimes = (me.chatTimes || []).filter(t => nowChat - t < 10000);
+      if (me.chatTimes.length >= 5 ||
+          (me.chatTimes.length && nowChat - me.chatTimes[me.chatTimes.length - 1] < 700)) {
+        ws.send(JSON.stringify({ t: 'chaterr', error: 'Calma no chat: espera um pouco.' }));
+        return;
+      }
+      const QUICK = ['Avança!', 'Cobertura!', 'Inimigo aqui!', 'Boa!', 'Recua!', 'Ajuda aqui!'];
+      let text = null, quick = false;
+      if (m.t === 'quick') {
+        const idx = Math.floor(+m.code);
+        if (idx >= 0 && idx < QUICK.length) { text = QUICK[idx]; quick = true; }
+      } else {
+        text = String(m.text || '').replace(/[<>&"']/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      }
+      if (!text) return;
+      me.chatTimes.push(nowChat);
+      broadcast(room, {
+        t: 'chat', id: me.id, name: me.name, team: me.team, text, quick,
+      });
     } else if (m.t === 'nade') {
       const gx = Math.max(-58, Math.min(58, +m.x || 0));
       const gz = Math.max(-58, Math.min(58, +m.z || 0));
-      broadcast(room, { t: 'nade', id: me.id, x: gx, z: gz });
-      for (const e of allEntities(room)) {
-        if (e.team === me.team || !e.alive) continue;
-        const d = Math.hypot(e.x - gx, e.z - gz);
-        if (d < 7) applyDamage(room, me, e, 70 * (1 - d / 7) + 8, false, 'granada');
+      const kind = ['he', 'smoke', 'flash'].includes(m.kind) ? m.kind : 'he';
+      broadcast(room, { t: 'nade', id: me.id, x: gx, z: gz, kind });
+      if (kind === 'he') {
+        for (const e of allEntities(room)) {
+          if (e.team === me.team || !e.alive) continue;
+          const d = Math.hypot(e.x - gx, e.z - gz);
+          if (d < 7) applyDamage(room, me, e, 70 * (1 - d / 7) + 8, false, 'granada');
+        }
+      } else if (kind === 'smoke') {
+        room.smokes.push({ x: gx, z: gz, until: Date.now() + 12000 });
+        if (room.smokes.length > 6) room.smokes.shift();
+      } else if (kind === 'flash') {
+        // cega quem estiver olhando para o estouro (bots e humanos)
+        for (const e of allEntities(room)) {
+          if (!e.alive) continue;
+          const d = Math.hypot(e.x - gx, e.z - gz);
+          if (d > 20) continue;
+          const ang = Math.atan2(-(gx - e.x), -(gz - e.z));
+          let rel = ang - e.yaw;
+          while (rel > Math.PI) rel -= Math.PI * 2;
+          while (rel < -Math.PI) rel += Math.PI * 2;
+          if (Math.abs(rel) > 1.15 && d > 6) continue; // de costas: escapa (perto demais nao escapa)
+          if (!hasLOS(e, { x: gx, z: gz }, null) && d > 6) continue;
+          const dur = Math.round(2600 * (1 - d / 24) * (1 - Math.abs(rel) / 2.4));
+          if (dur < 350) continue;
+          e.blindUntil = Date.now() + dur;
+          if (e.ws && e.ws.readyState === 1)
+            e.ws.send(JSON.stringify({ t: 'flash', dur }));
+        }
       }
     } else if (m.t === 'ping') {
       ws.send(JSON.stringify({ t: 'pong', ts: m.ts || null }));
