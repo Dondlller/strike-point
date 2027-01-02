@@ -5,7 +5,7 @@ const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in win
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 /* Configurações do jogador (salvas no aparelho, aplicadas na hora) */
-const SETTINGS = { mouseSens: 1, touchSens: 1, volMaster: 1, volSfx: 1, muted: false, aimAssist: true };
+const SETTINGS = { mouseSens: 1, touchSens: 1, volMaster: 1, volSfx: 1, muted: false, aimAssist: true, cinema: true, fov: isTouch ? 75 : 82, mouseSmooth: false };
 try {
   const saved = JSON.parse(localStorage.getItem('sp-settings') || '{}');
   for (const k of Object.keys(SETTINGS)) if (typeof saved[k] === typeof SETTINGS[k]) SETTINGS[k] = saved[k];
@@ -72,9 +72,12 @@ function qualityTick(frameMs, now) {
   } else QUALITY.goodFor = 0;
 }
 function applyQuality() {
+  if (typeof streetLights !== 'undefined')
+    for (const pl of streetLights) pl.visible = QUALITY.mode !== 'light' && QUALITY.level < 2;
   const cap = devicePixelRatio || 1;
   renderer.setPixelRatio(Math.min(cap, QUALITY.ratios[QUALITY.level]));
   renderer.setSize(innerWidth, innerHeight);
+  if (typeof resizePost === 'function') resizePost();
   const s = QUALITY.shadows[QUALITY.level];
   if (typeof sunLight !== 'undefined') {
     sunLight.castShadow = s > 0; // degrau mais leve: sombra desligada
@@ -95,8 +98,8 @@ const MAX_ANISO = Math.min(isTouch ? 8 : 16, renderer.capabilities.getMaxAnisotr
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xe8a878, 58, 225);
-const BASE_FOV = isTouch ? 75 : 82; // PC tela larga: campo de visão de FPS de PC
-const camera = new THREE.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, 0.05, 420);
+const baseFov = () => clamp(SETTINGS.fov || (isTouch ? 75 : 82), 70, 100); // FOV configurável nas Configurações
+const camera = new THREE.PerspectiveCamera(baseFov(), innerWidth / innerHeight, 0.05, 320);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -111,19 +114,22 @@ addEventListener('resize', onViewportChange);
 addEventListener('orientationchange', () => setTimeout(onViewportChange, 60));
 
 /* Céu de pôr do sol (gradiente) + sol */
+let skyMatRef = null;
 {
   const skyGeo = new THREE.SphereGeometry(320, 24, 12);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: {},
+    uniforms: { uCinema: { value: 0 } },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: `varying vec3 vP;
+    fragmentShader: `varying vec3 vP; uniform float uCinema;
       void main(){
         vec3 d = normalize(vP);
         float h = d.y;
-        vec3 top = vec3(0.24,0.44,0.72);
-        vec3 mid = vec3(0.98,0.72,0.46);
-        vec3 low = vec3(1.0,0.52,0.26);
+        // gradiente de cinema: azul-petróleo no alto, dourado no meio,
+        // laranja queimado no horizonte (orange-teal sutil)
+        vec3 top = vec3(0.15,0.33,0.60);
+        vec3 mid = vec3(0.95,0.55,0.30);
+        vec3 low = vec3(1.0,0.38,0.16);
         vec3 c = h > 0.16 ? mix(mid, top, smoothstep(0.16,0.62,h)) : mix(low, mid, smoothstep(-0.06,0.16,h));
         // clarão quente na direção do sol + faixa dourada no horizonte
         vec3 sunDir = normalize(vec3(-58.0,30.0,-280.0));
@@ -131,10 +137,14 @@ addEventListener('orientationchange', () => setTimeout(onViewportChange, 60));
         c += vec3(1.0,0.55,0.22) * pow(s, 6.0) * 0.42;
         c += vec3(1.0,0.72,0.38) * pow(s, 42.0) * 0.75;
         c += vec3(0.95,0.45,0.18) * pow(1.0 - abs(h), 9.0) * 0.30;
+        // com o filtro cinema a cena é renderizada em linear HDR e o
+        // shader de tela faz ACES+sRGB: converte o céu p/ linear antes
+        if (uCinema > 0.5) c = pow(max(c, vec3(0.0)), vec3(2.2)) * 0.9;
         gl_FragColor = vec4(c,1.0);
       }`,
   });
   scene.add(new THREE.Mesh(skyGeo, skyMat));
+  skyMatRef = skyMat; // o filtro cinema liga/desliga a saída linear do céu
   const sun = new THREE.Mesh(
     new THREE.CircleGeometry(16, 32),
     new THREE.MeshBasicMaterial({ color: 0xffe3b3, fog: false })
@@ -165,8 +175,8 @@ const SUN_OFFSET = new THREE.Vector3(-52, 36, -66);
 sunLight.position.copy(SUN_OFFSET);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(QUALITY.shadows[0], QUALITY.shadows[0]);
-sunLight.shadow.camera.left = -58; sunLight.shadow.camera.right = 58;
-sunLight.shadow.camera.top = 58; sunLight.shadow.camera.bottom = -58;
+sunLight.shadow.camera.left = -42; sunLight.shadow.camera.right = 42; // câmera menor = sombra bem mais nítida
+sunLight.shadow.camera.top = 42; sunLight.shadow.camera.bottom = -42;
 sunLight.shadow.camera.near = 5;
 sunLight.shadow.camera.far = 190;
 sunLight.shadow.bias = -0.00035;
@@ -179,6 +189,14 @@ scene.add(sunLight.target);
 const skyFill = new THREE.DirectionalLight(0x9db8d8, .5);
 skyFill.position.set(48, 42, 58);
 scene.add(skyFill);
+// luzes quentes dos postes do corredor/viela: profundidade no fim de
+// tarde. Só 4, sem sombra; desligam no Leve/degrau baixo (applyQuality).
+const streetLights = [];
+for (const [lx, lz] of [[-8.8, -18], [8.8, -6], [-8.8, 18], [8.8, 30]]) {
+  const pl = new THREE.PointLight(0xffb066, 55, 26, 1.8);
+  pl.position.set(lx, 5.2, lz);
+  scene.add(pl); streetLights.push(pl);
+}
 // reflexo de ambiente gerado do próprio céu (PBR): metal, vidro e
 // poças ganham brilho quente de fim de tarde. Custo único na abertura.
 try {
@@ -215,10 +233,145 @@ function updateSunShadow(focus) {
   sunLight.target.updateMatrixWorld();
 }
 
+
+/* ================= Correção de cor cinematográfica =================
+   "Cara de cinema": a cena é renderizada em HDR linear para uma textura
+   e um shader de tela cheia aplica exposição, ACES, contraste de filme,
+   saturação, orange-teal sutil (sombra fria x luz quente), vinheta e
+   grão discreto. A HUD é DOM, fora do canvas: texto e cores dos times
+   não são distorcidos. Custo controlado pela qualidade gráfica:
+   Alta/Automática = filtro completo; degrau leve (level 3) ou modo
+   Leve = render direto com ACES do renderer + vinheta CSS. */
+const GRADE = {
+  // Praça: pôr do sol dourado. Favela: fim de tarde mais quente e saturado.
+  praca:  { fog: 0xe09a68, fogNear: 58, fogFar: 225, exposure: 1.38, postExposure: 1.24,
+            contrast: .10, saturation: 1.13, warm: .50, sun: 0xffa860, sunInt: 3.4, hemiInt: .85 },
+  favela: { fog: 0xd98d5f, fogNear: 52, fogFar: 210, exposure: 1.32, postExposure: 1.17,
+            contrast: .12, saturation: 1.19, warm: .65, sun: 0xff9a52, sunInt: 3.2, hemiInt: .80 },
+};
+let gradeMap = 'praca';
+const POST = { rt: null, scene: null, cam: null, mat: null, ok: false };
+try {
+  if (renderer.capabilities.isWebGL2) {
+    POST.rt = new THREE.WebGLRenderTarget(2, 2, {
+      type: THREE.HalfFloatType, colorSpace: THREE.NoColorSpace,
+      samples: isTouch ? 0 : 4, // PC mantém antialias; celular já roda sem
+    });
+    POST.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    POST.mat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false,
+      uniforms: {
+        tDiffuse: { value: null }, uTime: { value: 0 },
+        uExposure: { value: 1.24 }, uContrast: { value: .10 },
+        uSaturation: { value: 1.13 }, uWarm: { value: .5 },
+        uVignette: { value: .34 }, uGrain: { value: .02 },
+        uRes: { value: new THREE.Vector2(1, 1) },
+      },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform sampler2D tDiffuse;
+        uniform float uTime, uExposure, uContrast, uSaturation, uWarm, uVignette, uGrain;
+        uniform vec2 uRes;
+        vec3 aces(vec3 x){ // aproximação ACES (Narkowicz): altas luzes douradas sem estourar
+          return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+        }
+        float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        void main(){
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          c *= uExposure;
+          // balanço quente do pôr do sol (sem amarelar a tela toda)
+          c *= mix(vec3(1.0), vec3(1.07, 1.0, 0.90), uWarm);
+          c = aces(c);
+          // contraste de filme: pretos firmes sem esmagar o detalhe
+          c = pow(c, vec3(1.05));
+          c = mix(c, c * c * (3.0 - 2.0 * c), uContrast);
+          float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          c = mix(vec3(luma), c, uSaturation);
+          // orange-teal sutil: sombra puxa p/ azul-petróleo, luz p/ dourado
+          float sh = (1.0 - luma) * (1.0 - luma);
+          float hi = luma * luma;
+          c += vec3(-0.012, 0.010, 0.026) * sh * (0.4 + uWarm);
+          c += vec3(0.030, 0.014, -0.012) * hi * uWarm;
+          // vinheta suave de lente
+          vec2 d = vUv - 0.5;
+          c *= 1.0 - uVignette * smoothstep(0.42, 0.95, length(d) * 1.42);
+          // grão de filme bem discreto, mais visível na sombra
+          float g = hash(vUv * uRes + fract(uTime) * 371.0) - 0.5;
+          c += g * uGrain * (1.0 - luma * 0.55);
+          // linear -> sRGB (a textura HDR não passa pela conversão do renderer)
+          c = clamp(c, 0.0, 1.0);
+          c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    });
+    POST.scene = new THREE.Scene();
+    POST.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), POST.mat));
+    POST.ok = true;
+  }
+} catch (e) { POST.ok = false; /* sem WebGL2/HDR: render direto, jogo igual */ }
+function postEnabled() {
+  return POST.ok && SETTINGS.cinema && QUALITY.mode !== 'light' && QUALITY.level < 3;
+}
+function resizePost() {
+  if (!POST.ok) return;
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  if (POST.rt.width !== size.x || POST.rt.height !== size.y) POST.rt.setSize(size.x, size.y);
+  POST.mat.uniforms.uRes.value.copy(size);
+}
+function applyGrade(map) {
+  gradeMap = GRADE[map] ? map : 'praca';
+  const g = GRADE[gradeMap];
+  scene.fog.color.setHex(g.fog);
+  scene.fog.near = g.fogNear; scene.fog.far = g.fogFar;
+  renderer.toneMappingExposure = g.exposure; // caminho direto (sem filtro)
+  sunLight.color.setHex(g.sun); sunLight.intensity = g.sunInt;
+  hemi.intensity = g.hemiInt;
+  if (POST.ok) {
+    const u = POST.mat.uniforms;
+    u.uExposure.value = g.postExposure;
+    u.uContrast.value = g.contrast;
+    u.uSaturation.value = g.saturation;
+    u.uWarm.value = g.warm;
+  }
+}
+function renderFrame(now) {
+  if (!postEnabled()) {
+    if (skyMatRef) skyMatRef.uniforms.uCinema.value = 0;
+    document.body.classList.remove('cinema-on');
+    renderer.render(scene, camera);
+    return;
+  }
+  if (skyMatRef) skyMatRef.uniforms.uCinema.value = 1;
+  document.body.classList.add('cinema-on');
+  resizePost();
+  const u = POST.mat.uniforms;
+  u.uTime.value = now * 0.001;
+  // grão só onde não custa FPS: PC/Alta completo, celular bem discreto,
+  // degrau 2 sem grão (o próximo degrau desliga o filtro inteiro)
+  u.uGrain.value = QUALITY.level >= 2 ? 0 : (isTouch ? .016 : .030);
+  u.uVignette.value = QUALITY.level >= 2 ? .26 : .34;
+  renderer.setRenderTarget(POST.rt);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  u.tDiffuse.value = POST.rt.texture;
+  renderer.render(POST.scene, POST.cam);
+}
+applyGrade('praca');
+
 /* ================= Texturas procedurais ================= */
 function canvasTex(w, h, draw, rx = 1, ry = 1) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
+  // PC: textura procedural em dobro (1024) p/ chão/parede/contêiner
+  // nítidos de perto; celular mantém 512 (memória/FPS no iPhone).
+  const scale = (!isTouch && w >= 256) ? 2 : 1;
+  const c = document.createElement('canvas'); c.width = w * scale; c.height = h * scale;
+  const g = c.getContext('2d');
+  g.scale(scale, scale);
+  draw(g, w, h);
+  if (scale > 1) { // grão fino em resolução nativa: detalhe real, não só esticado
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    grainOver(g, c.width, c.height, 9000, .10);
+  }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rx, ry);
@@ -552,8 +705,8 @@ function addGroundDetail(group, seedStart, puddles) {
   // pedrinhas/entulho
   const rocks = new THREE.InstancedMesh(
     new THREE.DodecahedronGeometry(.11, 0),
-    stdMat({ map: texConcrete, color: 0xa79a86, roughness: 1 }, .6, .2), 260);
-  for (let i = 0; i < 260; i++) {
+    stdMat({ map: texConcrete, color: 0xa79a86, roughness: 1 }, .6, .2), isTouch ? 260 : 430);
+  for (let i = 0; i < (isTouch ? 260 : 430); i++) {
     dummy.position.set(rnd() < .72 ? edgeX() : (rnd() - .5) * 104, .045, (rnd() - .5) * 112);
     dummy.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
     const sc = .5 + rnd() * 1.5; dummy.scale.set(sc, sc * .62, sc);
@@ -566,8 +719,8 @@ function addGroundDetail(group, seedStart, puddles) {
   });
   grassMat.envMapIntensity = .2;
   for (const ry of [0, Math.PI / 2]) {
-    const grass = new THREE.InstancedMesh(new THREE.PlaneGeometry(.85, .55), grassMat, 150);
-    for (let i = 0; i < 150; i++) {
+    const grass = new THREE.InstancedMesh(new THREE.PlaneGeometry(.85, .55), grassMat, isTouch ? 150 : 250);
+    for (let i = 0; i < (isTouch ? 150 : 250); i++) {
       dummy.position.set(edgeX(), .26, (rnd() - .5) * 114);
       dummy.rotation.set(0, ry + (rnd() - .5) * .7, 0);
       const sc = .7 + rnd() * 1.15; dummy.scale.set(sc, sc, sc);
@@ -578,8 +731,8 @@ function addGroundDetail(group, seedStart, puddles) {
   // papéis/jornais no chão
   const papers = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(.42, .3),
-    stdMat({ color: 0xd9d2c2, roughness: .95, side: THREE.DoubleSide }, 0, .25), 70);
-  for (let i = 0; i < 70; i++) {
+    stdMat({ color: 0xd9d2c2, roughness: .95, side: THREE.DoubleSide }, 0, .25), isTouch ? 70 : 120);
+  for (let i = 0; i < (isTouch ? 70 : 120); i++) {
     dummy.position.set((rnd() - .5) * 96, .035 + rnd() * .02, (rnd() - .5) * 110);
     dummy.rotation.set(-Math.PI / 2 + (rnd() - .5) * .24, 0, rnd() * Math.PI);
     dummy.scale.setScalar(.8 + rnd() * .9);
@@ -1455,6 +1608,7 @@ function setMap(name) {
   currentMap = MAP_INFO[name] ? name : 'praca';
   mapGroups.praca.visible = currentMap === 'praca';
   mapGroups.favela.visible = currentMap === 'favela';
+  applyGrade(currentMap); // cor de cinema calibrada por mapa
   const place = $('place'); if (place) place.innerHTML = MAP_INFO[currentMap].place;
   const obj = $('objective'); if (obj) obj.innerHTML = MAP_INFO[currentMap].objective;
 }
@@ -1831,7 +1985,7 @@ function buildViewGun(kind) {
       // Sketchfab não é baixável e não tem licença declarada — API:
       // isDownloadable=false, license vazia, download 401; reforçamos a
       // arma livre atual com detalhes procedurais em vez de copiar o modelo)
-      const steel = new THREE.MeshStandardMaterial({ color: 0x2e3338, roughness: .32, metalness: .85 });
+      const steel = new THREE.MeshStandardMaterial({ color: 0x39414a, roughness: .24, metalness: .88 }); steel.envMapIntensity = 1.25;
       const polymer = new THREE.MeshStandardMaterial({ color: 0x1f2225, roughness: .72, metalness: .15 });
       // janela de ejeção + tampa + forward assist (lado direito, visível p/ o jogador)
       gbox(detail, .031, .018, -.02, .006, .032, .11, steel);
@@ -1949,7 +2103,7 @@ function updateGunLayout() {
 updateGunLayout();
 addEventListener('resize', updateGunLayout);
 gunRig.position.set(gunLayout.x, gunLayout.y, gunLayout.z);
-const gunFill = new THREE.PointLight(0xffd9b0, 4.2, 3);
+const gunFill = new THREE.PointLight(0xffd9b0, 5.6, 3.2); // arma legível contra qualquer fundo
 gunFill.position.set(.35, .25, .15);
 camera.add(gunFill);
 camera.add(gunRig);
@@ -1974,7 +2128,7 @@ function nameSprite(name, team) {
   return sp;
 }
 function buildSoldier(team, name, skinKind) {
-  const accent = new THREE.MeshStandardMaterial({ color: team === 'alpha' ? 0x1565c0 : 0xe65100, roughness: .8 });
+  const accent = new THREE.MeshStandardMaterial({ color: team === 'alpha' ? 0x1e88e5 : 0xfb6a00, roughness: .7, emissive: team === 'alpha' ? 0x0a2c4d : 0x4d1e00, emissiveIntensity: .55 }); // time legível de longe
   const uniform = new THREE.MeshStandardMaterial({
     map: texCamo, roughness: .95,
     color: team === 'alpha' ? 0x9fb4c4 : 0xc4a582,
@@ -2406,7 +2560,7 @@ function switchWeapon(kind) {
   player.current = kind;
   player.reloadingUntil = 0;
   for (const k in viewGuns) viewGuns[k].group.visible = k === kind;
-  startDraw(kind === 'awp' ? 520 : 340);
+  startDraw(kind === 'awp' ? 460 : 300); // troca de arma mais ágil
   AudioSys.burst({ dur: .06, freq: 2400, gain: .22 });
   updateHUD();
 }
@@ -2768,8 +2922,10 @@ document.addEventListener('mousemove', (e) => {
 });
 function applyMouseLook(dt) {
   if (!mouseDX && !mouseDY) return;
-  const sens = .00205 * SETTINGS.mouseSens * (player.aiming ? .62 : 1); // mira fina no ADS
-  const k = 1 - Math.exp(-dt * 30);
+  const sens = .00205 * SETTINGS.mouseSens * (player.aiming ? .60 : 1); // mira fina no ADS
+  // padrão SEM suavização: mira responde no mesmo frame (FPS de PC);
+  // suavização é opção nas Configurações p/ quem prefere.
+  const k = SETTINGS.mouseSmooth ? 1 - Math.exp(-dt * 30) : 1;
   player.yaw -= mouseDX * k * sens;
   player.pitch = clamp(player.pitch - mouseDY * k * sens, -1.45, 1.45);
   mouseDX *= 1 - k; mouseDY *= 1 - k;
@@ -2823,7 +2979,7 @@ function tryJump() {
   const coyote = player.onGround || now - player.lastGroundAt < 120;
   if (!player.alive || !coyote || now - player.jumpBufAt > 160) return;
   player.jumpBufAt = 0;
-  player.velY = 5.6; player.onGround = false;
+  player.velY = 5.9; player.onGround = false;
   AudioSys.jump();
 }
 
@@ -2844,7 +3000,8 @@ function bindTouch() {
     let dx = (t.clientX - cx) / (r.width / 2), dy = (t.clientY - cy) / (r.height / 2);
     const len = Math.hypot(dx, dy);
     if (len > 1) { dx /= len; dy /= len; }
-    joy.dx = dx; joy.dy = dy;
+    const dz = .10; // zona morta: polegar parado não anda sozinho
+    joy.dx = Math.abs(dx) < dz ? 0 : dx; joy.dy = Math.abs(dy) < dz ? 0 : dy;
     knob.style.transform = `translate(calc(-50% + ${dx * 36}px), calc(-50% + ${dy * 36}px))`;
   }
   addEventListener('touchmove', (e) => {
@@ -2852,8 +3009,12 @@ function bindTouch() {
       if (joy.active && t.identifier === joy.id) moveJoy(t);
       else if (lookTouch && t.identifier === lookTouch.id) {
         // multitouch: joystick, mira e tiro têm toques separados por identifier
-        player.yaw -= (t.clientX - lookTouch.x) * .0042 * SETTINGS.touchSens;
-        player.pitch = clamp(player.pitch - (t.clientY - lookTouch.y) * .0042 * SETTINGS.touchSens, -1.45, 1.45);
+        const ldx = t.clientX - lookTouch.x, ldy = t.clientY - lookTouch.y;
+        // aceleração natural: arrasto lento = mira fina, rápido = vira de uma vez
+        const lAcc = 1 + Math.min(.85, Math.hypot(ldx, ldy) / 34);
+        const lSens = .0042 * SETTINGS.touchSens * lAcc * (player.aiming ? .62 : 1);
+        player.yaw -= ldx * lSens;
+        player.pitch = clamp(player.pitch - ldy * lSens, -1.45, 1.45);
         lookTouch.x = t.clientX; lookTouch.y = t.clientY;
         aimAssistTick();
       }
@@ -2871,8 +3032,17 @@ function bindTouch() {
   });
   canvas.addEventListener('touchstart', (e) => {
     for (const t of e.changedTouches) {
-      if (t.clientX > innerWidth * .38 && !lookTouch)
+      if (t.clientX > innerWidth * .42 && !lookTouch)
         lookTouch = { id: t.identifier, x: t.clientX, y: t.clientY };
+      else if (!joy.active && t.clientY > innerHeight * .32) {
+        // joystick dinâmico: nasce onde o polegar encosta (metade esquerda)
+        const bw = base.offsetWidth || 124;
+        base.style.left = clamp(t.clientX - bw / 2, 6, innerWidth * .42 - bw) + 'px';
+        base.style.top = clamp(t.clientY - bw / 2, innerHeight * .3, innerHeight - bw - 14) + 'px';
+        base.style.bottom = 'auto';
+        joy.active = true; joy.id = t.identifier;
+        moveJoy(t);
+      }
     }
   }, { passive: true });
   const hold = (id, on, off) => {
@@ -2907,9 +3077,69 @@ function aimAssistTick() {
     while (rel < -Math.PI) rel += Math.PI * 2;
     if (Math.abs(rel) < bestAng) { bestAng = Math.abs(rel); best = rel; }
   }
-  if (best !== null) player.yaw += best * .16; // puxão suave, sem travar no alvo
+  if (best !== null) {
+    player.yaw += best * .13; // puxão suave, sem travar no alvo
+    // e nivela a mira na altura do peito aos poucos
+    player.pitch = clamp(player.pitch + (0 - player.pitch) * .035, -1.45, 1.45);
+  }
 }
 bindTouch();
+
+/* Efeitos de tiro baratos e com teto por qualidade: traçante fino e
+   impacto (poeira/fagulha) reutilizando objetos — sem criar lixo por tiro. */
+const shotFx = [];
+const _fxV1 = new THREE.Vector3(), _fxV2 = new THREE.Vector3();
+function spawnTracer(from, to) {
+  if (QUALITY.mode === 'light' && QUALITY.level >= 2) return;
+  const len = from.distanceTo(to);
+  if (len < 2) return;
+  const geo = new THREE.CylinderGeometry(.012, .012, len, 5, 1, true);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.copy(from).lerp(to, .5);
+  m.quaternion.setFromUnitVectors(_fxV1.set(0, 1, 0), _fxV2.copy(to).sub(from).normalize());
+  scene.add(m);
+  shotFx.push({ m, t: 0, life: .055, kind: 'tracer' });
+}
+function spawnImpact(point, hitEnemy) {
+  const cap = QUALITY.mode === 'light' ? 6 : (isTouch ? 14 : 26);
+  if (shotFx.length > cap + 10) return;
+  const n = QUALITY.mode === 'light' ? 4 : (isTouch ? 7 : 12);
+  const pos = new Float32Array(n * 3), vel = [];
+  for (let i = 0; i < n; i++) {
+    pos.set([point.x, point.y, point.z], i * 3);
+    vel.push([(Math.random() - .5) * 2.6, Math.random() * 2.2, (Math.random() - .5) * 2.6]);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({
+    color: hitEnemy ? 0xff7043 : 0xd8c39a, size: hitEnemy ? .075 : .06,
+    transparent: true, opacity: .95, depthWrite: false,
+  });
+  const pts = new THREE.Points(geo, mat);
+  scene.add(pts);
+  shotFx.push({ m: pts, t: 0, life: .38, kind: 'impact', vel });
+}
+function updateShotFx(dt) {
+  for (let i = shotFx.length - 1; i >= 0; i--) {
+    const e = shotFx[i];
+    e.t += dt;
+    if (e.kind === 'impact') {
+      const a = e.m.geometry.attributes.position;
+      for (let j = 0; j < e.vel.length; j++) {
+        e.vel[j][1] -= 6.5 * dt;
+        a.setXYZ(j, a.getX(j) + e.vel[j][0] * dt, Math.max(.03, a.getY(j) + e.vel[j][1] * dt), a.getZ(j) + e.vel[j][2] * dt);
+      }
+      a.needsUpdate = true;
+    }
+    e.m.material.opacity = Math.max(0, (e.kind === 'tracer' ? .75 : .95) * (1 - e.t / e.life));
+    if (e.t >= e.life) {
+      scene.remove(e.m);
+      e.m.geometry.dispose(); e.m.material.dispose();
+      shotFx.splice(i, 1);
+    }
+  }
+}
 
 /* ================= Tiro / recarga / granada ================= */
 const raycaster = new THREE.Raycaster();
@@ -2991,6 +3221,12 @@ function tryShoot(now) {
   // parede no caminho?
   const wallHits = raycaster.intersectObjects(scene.children.filter(o => o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry'), false);
   const wallDist = wallHits.length ? wallHits[0].distance : 1e9;
+  { // traçante da boca da arma até o impacto + poeira/fagulha no ponto
+    const endDist = Math.min(hits.length ? hits[0].distance : 1e9, wallDist, 90);
+    const endP = raycaster.ray.at(endDist, new THREE.Vector3());
+    spawnTracer(mp, endP);
+    if (endDist < 90) spawnImpact(endP, hits.length > 0 && hits[0].distance < wallDist);
+  }
   if (hits.length && hits[0].distance < wallDist) {
     const hit = hits[0];
     const headshot = hit.point.y > 1.42;
@@ -3177,8 +3413,8 @@ function updatePlayer(dt, now) {
   if (len > 1) { ix /= len; iz /= len; }
   const joyRun = joy.active && Math.hypot(joy.dx, joy.dy) > .92;
   const wantRun = (keys.run || joyRun) && !player.aiming && !keys.crouch && iz < .2;
-  let speed = keys.crouch ? 2.7 : wantRun ? 8.4 : 5.5;
-  if (player.aiming) speed *= .55;
+  let speed = keys.crouch ? 2.9 : wantRun ? 8.6 : 5.7;
+  if (player.aiming) speed *= .62;
   // velocidade com aceleração/freio suaves (sem arranque nem parada seca);
   // no ar, controle menor. Colisão continua com slide pelas caixas.
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
@@ -3187,7 +3423,7 @@ function updatePlayer(dt, now) {
     tx = (-sin * -iz + cos * ix) * speed;
     tz = (-cos * -iz + -sin * ix) * speed;
   }
-  const accel = player.onGround ? 11 : 2.6;
+  const accel = player.onGround ? 14 : 3.2; // arranque e freio mais responsivos
   const kAcc = 1 - Math.exp(-dt * accel);
   player.velX += (tx - player.velX) * kAcc;
   player.velZ += (tz - player.velZ) * kAcc;
@@ -3207,7 +3443,7 @@ function updatePlayer(dt, now) {
   }
   // gravidade / pulo
   if (!player.onGround || player.velY > 0) {
-    player.velY -= 15.5 * dt;
+    player.velY -= 16.5 * dt; // pulo mais seco, menos flutuante
     player.pos.y += player.velY * dt;
     if (player.pos.y <= 0) {
       player.pos.y = 0; player.velY = 0;
@@ -3222,9 +3458,10 @@ function updatePlayer(dt, now) {
   camera.position.set(player.pos.x, player.pos.y + player.eyeH + bobY, player.pos.z);
   camera.rotation.set(player.pitch, player.yaw, keys.moving ? Math.sin(player.bobPhase) * .0035 : 0);
   // FOV: mira (ADS) e corrida
-  const targetFov = player.aiming ? (player.current === 'awp' ? 26 : BASE_FOV - 24) : (player.speedNow > 7 ? BASE_FOV + 5 : BASE_FOV);
+  const bf = baseFov();
+  const targetFov = player.aiming ? (player.current === 'awp' ? 26 : bf - 24) : (player.speedNow > 7 ? bf + 5 : bf);
   if (Math.abs(camera.fov - targetFov) > .1) {
-    camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 11));
+    camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 14));
     camera.updateProjectionMatrix();
   }
   // arma em 1ª pessoa animada estilo CS: sacar, balanço ao andar/correr,
@@ -3239,7 +3476,7 @@ function updatePlayer(dt, now) {
   if (player.recoil < .0004) player.recoil = 0;
   const vg = viewGuns[player.current];
   const adsT = player.aiming ? 1 : 0;
-  adsBlend = lerp(adsBlend, adsT, Math.min(1, dt * 17)); // ADS rápido e estável
+  adsBlend = lerp(adsBlend, adsT, Math.min(1, dt * 22)); // ADS rápido e estável
   const running = player.speedNow > 7;
   const bobAmp = (keys.moving && player.onGround ? (running ? 1.55 : 1) : 0) * (1 - adsBlend * .78);
   const bobX = Math.sin(player.bobPhase) * .013 * bobAmp;
@@ -3567,7 +3804,8 @@ function loop(now) {
     gunRig.rotation.set(0, 0, 0);
   }
   updateRemotes(dt, now);
-  renderer.render(scene, camera);
+  updateShotFx(dt);
+  renderFrame(now);
 }
 requestAnimationFrame(loop);
 updateHUD();
@@ -3580,6 +3818,10 @@ function paintSettings() {
   $('volSfx').value = SETTINGS.volSfx;
   $('muteCheck').checked = SETTINGS.muted;
   $('aimAssistCheck').checked = SETTINGS.aimAssist;
+  $('cinemaCheck').checked = SETTINGS.cinema;
+  $('fovRange').value = SETTINGS.fov;
+  $('fovVal').textContent = Math.round(SETTINGS.fov) + '°';
+  $('mouseSmoothCheck').checked = SETTINGS.mouseSmooth;
   $('mouseSensVal').textContent = SETTINGS.mouseSens.toFixed(2) + 'x';
   $('touchSensVal').textContent = SETTINGS.touchSens.toFixed(2) + 'x';
   $('volMasterVal').textContent = Math.round(SETTINGS.volMaster * 100) + '%';
@@ -3604,6 +3846,20 @@ $('aimAssistCheck').addEventListener('change', (e) => {
   SETTINGS.aimAssist = e.target.checked;
   saveSettings();
   toast('Assistência de mira ' + (SETTINGS.aimAssist ? 'ligada' : 'desligada'));
+});
+$('cinemaCheck').addEventListener('change', (e) => {
+  SETTINGS.cinema = e.target.checked;
+  saveSettings();
+  toast('Filtro cinema ' + (SETTINGS.cinema ? 'ligado' : 'desligado'));
+});
+$('fovRange').addEventListener('input', (e) => {
+  SETTINGS.fov = parseFloat(e.target.value);
+  saveSettings(); paintSettings();
+});
+$('mouseSmoothCheck').addEventListener('change', (e) => {
+  SETTINGS.mouseSmooth = e.target.checked;
+  saveSettings();
+  toast('Suavização do mouse ' + (SETTINGS.mouseSmooth ? 'ligada' : 'desligada (mira direta)'));
 });
 $('muteCheck').addEventListener('change', (e) => {
   AudioSys.unlock();
