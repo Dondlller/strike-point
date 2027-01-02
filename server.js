@@ -7,6 +7,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
@@ -147,13 +148,37 @@ const server = http.createServer((req, res) => {
   let file = url === '/' ? '/index.html' : url;
   const full = path.normalize(path.join(PUBLIC, file));
   if (!full.startsWith(PUBLIC)) { res.writeHead(403); return res.end('forbidden'); }
-  fs.readFile(full, (err, data) => {
-    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }
-    res.writeHead(200, {
+  fs.stat(full, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }
+    /* Banda do plano grátis é pouca (5 GB/mês no Render): ETag faz visita
+     * repetida responder 304 (quase zero byte) e gzip corta ~60% da
+     * primeira visita. Modelos/vendor ficam 7 dias no navegador; o resto
+     * revalida a cada visita, então atualização nova aparece na hora. */
+    const etag = '"' + st.size + '-' + Math.floor(st.mtimeMs) + '"';
+    const longCache = file.startsWith('/models/') || file.startsWith('/vendor-');
+    const headers = {
       'Content-Type': MIME[path.extname(full)] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': longCache ? 'public, max-age=604800' : 'no-cache',
+      'ETag': etag,
+      'Vary': 'Accept-Encoding',
+    };
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+    fs.readFile(full, (err2, data) => {
+      if (err2) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }
+      if (/\bgzip\b/.test(req.headers['accept-encoding'] || '') && data.length > 1024) {
+        zlib.gzip(data, { level: 9 }, (err3, gz) => {
+          if (err3) { res.writeHead(200, headers); return res.end(data); }
+          headers['Content-Encoding'] = 'gzip';
+          headers['Content-Length'] = gz.length;
+          res.writeHead(200, headers);
+          res.end(gz);
+        });
+      } else {
+        headers['Content-Length'] = data.length;
+        res.writeHead(200, headers);
+        res.end(data);
+      }
     });
-    res.end(data);
   });
 });
 
@@ -242,6 +267,7 @@ function makeBot(room, team) {
     hp: 100, armor: 50, alive: true, weapon: 'm4', moving: 0,
     kills: 0, deaths: 0, respawnAt: 0,
     node: nodeIndex(s.x, s.z), targetNode: null, shootAt: 0, strafeDir: 1, strafeAt: 0,
+    seenId: null, seenAt: 0, burst: 0, protectUntil: Date.now() + 1500,
   };
   room.bots.set(id, bot);
   return bot;
@@ -259,25 +285,35 @@ function balanceBots(room) {
 function allEntities(room) {
   return [...room.players.values(), ...room.bots.values()];
 }
-function publicState(e) {
-  return {
-    id: e.id, name: e.name, team: e.team, bot: !!e.bot, skin: e.skin || 'camo',
-    x: +e.x.toFixed(2), y: +e.y.toFixed(2), z: +e.z.toFixed(2),
-    yaw: +e.yaw.toFixed(3), pitch: +e.pitch.toFixed(3),
-    hp: Math.max(0, Math.round(e.hp)), armor: Math.max(0, Math.round(e.armor)),
-    alive: e.alive, weapon: e.weapon, moving: e.moving ? 1 : 0,
-    kills: e.kills, deaths: e.deaths,
-    ping: e.bot ? null : (typeof e.ping === 'number' ? e.ping : null),
-    account: !!e.account,
-  };
+/* Snapshot enxuto (banda do Render grátis é o gargalo: 5 GB/mês).
+ * Nome/time/skin/conta vão só no "roster" (join/leave); o snapshot de
+ * ~11x/s leva só números em array, com chaves curtas no envelope. */
+const WEAPON_CODE = { m4: 0, awp: 1, deagle: 2 };
+function leanState(e, now) {
+  return [e.id,
+    Math.round(e.x * 20) / 20, Math.round(e.y * 20) / 20, Math.round(e.z * 20) / 20,
+    Math.round(e.yaw * 100) / 100, Math.round(e.pitch * 100) / 100,
+    Math.max(0, Math.round(e.hp)), Math.max(0, Math.round(e.armor)),
+    e.alive ? 1 : 0, e.moving ? 1 : 0, e.kills, e.deaths,
+    e.bot ? -1 : (typeof e.ping === 'number' ? e.ping : -1),
+    WEAPON_CODE[e.weapon] || 0,
+    e.protectUntil && e.protectUntil > now ? 1 : 0];
 }
+function rosterOf(room) {
+  return allEntities(room).map(e => ({
+    id: e.id, name: e.name, team: e.team, bot: !!e.bot,
+    skin: e.skin || 'camo', account: !!e.account,
+  }));
+}
+function sendRoster(room) { broadcast(room, { t: 'roster', players: rosterOf(room) }); }
 function broadcast(room, obj) {
   const msg = JSON.stringify(obj);
   for (const p of room.players.values())
     if (p.ws.readyState === 1) p.ws.send(msg);
 }
 function applyDamage(room, attacker, victim, dmg, headshot, weapon) {
-  if (!victim.alive || attacker.team === victim.team) return;
+  if (!victim.alive || attacker.team === victim.team) return null;
+  if (victim.protectUntil && victim.protectUntil > Date.now()) return null; // proteção de respawn
   dmg = Math.min(120, Math.max(1, dmg));
   if (victim.armor > 0) {
     const absorbed = Math.min(victim.armor, dmg * 0.5);
@@ -286,10 +322,10 @@ function applyDamage(room, attacker, victim, dmg, headshot, weapon) {
   }
   victim.hp -= dmg;
   if (victim.ws && victim.ws.readyState === 1)
-    victim.ws.send(JSON.stringify({ t: 'hurt', from: attacker.id, dmg: Math.round(dmg), hp: Math.max(0, Math.round(victim.hp)), armor: Math.max(0, Math.round(victim.armor)) }));
+    victim.ws.send(JSON.stringify({ t: 'hurt', from: attacker.id, x: Math.round(attacker.x * 10) / 10, z: Math.round(attacker.z * 10) / 10, dmg: Math.round(dmg), hp: Math.max(0, Math.round(victim.hp)), armor: Math.max(0, Math.round(victim.armor)) }));
   if (victim.hp <= 0) {
     victim.hp = 0; victim.alive = false; victim.deaths++;
-    victim.respawnAt = Date.now() + 3000;
+    victim.respawnAt = Date.now() + 2200;
     attacker.kills++;
     let statsDirty = false;
     if (attacker.account && accounts.users[attacker.name.toLowerCase()]) {
@@ -306,7 +342,29 @@ function applyDamage(room, attacker, victim, dmg, headshot, weapon) {
       headshot: !!headshot, weapon: weapon || attacker.weapon,
       score: room.score,
     });
+    return { killed: true };
   }
+  return { killed: false };
+}
+
+/* Linha de visão aproximada: quarteirões/prédios dos dois mapas ocupam
+ * blocos em x=±18/±46, z=±12/±36 (mesmo layout jogável). Bot não atira
+ * através deles; ruas e travessas ficam livres. */
+const LOS_BLOCKS = [];
+for (const bx of [-18, 18, -46, 46]) for (const bz of [-36, -12, 12, 36])
+  LOS_BLOCKS.push([bx - 7.5, bz - 7.5, bx + 7.5, bz + 7.5]);
+function segHitsBox(x1, z1, x2, z2, b) {
+  // amostragem curta do segmento (barato e suficiente p/ IA)
+  const steps = 24;
+  for (let i = 2; i < steps - 1; i++) {
+    const t = i / steps, x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t;
+    if (x > b[0] && x < b[2] && z > b[1] && z < b[3]) return true;
+  }
+  return false;
+}
+function hasLOS(a, b) {
+  for (const box of LOS_BLOCKS) if (segHitsBox(a.x, a.z, b.x, b.z, box)) return false;
+  return true;
 }
 
 /* ---------------- IA dos bots (simulada no servidor) ---------------- */
@@ -316,6 +374,7 @@ function tickBots(room, now, dt) {
       if (now >= bot.respawnAt) {
         const s = spawnPos(room, bot.team);
         bot.x = s.x; bot.z = s.z; bot.hp = 100; bot.armor = 50; bot.alive = true;
+        bot.protectUntil = now + 1500; bot.seenId = null;
         bot.node = nodeIndex(s.x, s.z); bot.targetNode = null;
       }
       continue;
@@ -325,25 +384,37 @@ function tickBots(room, now, dt) {
     for (const e of allEntities(room)) {
       if (e.team === bot.team || !e.alive) continue;
       const d = Math.hypot(e.x - bot.x, e.z - bot.z);
-      if (d < td) { td = d; target = e; }
+      if (d < td && d < 42 && hasLOS(bot, e)) { td = d; target = e; }
     }
+    if (!target) bot.seenId = null;
     bot.moving = 0;
     if (target && td < 38) {
       bot.yaw = Math.atan2(-(target.x - bot.x), -(target.z - bot.z));
       // strafe curto enquanto troca tiro
       if (now > bot.strafeAt) { bot.strafeDir *= -1; bot.strafeAt = now + 700 + Math.random() * 900; }
       const px = Math.cos(bot.yaw) * bot.strafeDir, pz = -Math.sin(bot.yaw) * bot.strafeDir;
-      const sp = td > 14 ? 3.4 : 1.6;
+      const sp = bot.hp < 35 ? 2.2 : (td > 14 ? 3.4 : 1.6); // ferido recua p/ cobertura
       bot.x += px * sp * dt * 0.6; bot.z += pz * sp * dt * 0.6;
       if (td > 16) { bot.x += -Math.sin(bot.yaw) * sp * dt; bot.z += -Math.cos(bot.yaw) * sp * dt; }
       bot.moving = 1;
+      // reação humana: ao avistar, demora 380–750ms p/ começar a atirar;
+      // rajadas curtas com pausa, precisão cai com distância e alvo em movimento
+      if (bot.seenId !== target.id) {
+        bot.seenId = target.id; bot.seenAt = now;
+        bot.shootAt = Math.max(bot.shootAt, now + 380 + Math.random() * 370);
+        bot.burst = 0;
+      }
       if (now >= bot.shootAt) {
-        bot.shootAt = now + 420 + Math.random() * 650;
-        broadcast(room, { t: 'shot', id: bot.id, x: bot.x, z: bot.z, weapon: 'm4' });
-        const hitChance = Math.max(0.12, 0.62 - td * 0.013);
+        bot.burst++;
+        bot.shootAt = now + (bot.burst >= 3 + Math.floor(Math.random() * 3)
+          ? (bot.burst = 0, 650 + Math.random() * 700)
+          : 300 + Math.random() * 320);
+        broadcast(room, { t: 'shot', id: bot.id, x: Math.round(bot.x * 10) / 10, z: Math.round(bot.z * 10) / 10, weapon: 'm4' });
+        const targetMoving = target.moving ? 0.72 : 1;
+        const hitChance = Math.max(0.07, (0.5 - td * 0.011)) * targetMoving;
         if (Math.random() < hitChance) {
-          const head = Math.random() < 0.14;
-          applyDamage(room, bot, target, head ? 42 : 9 + Math.random() * 9, head, 'm4');
+          const head = Math.random() < 0.1;
+          applyDamage(room, bot, target, head ? 38 : 8 + Math.random() * 8, head, 'm4');
         }
       }
       continue;
@@ -386,31 +457,62 @@ setInterval(() => {
     for (const p of room.players.values()) {
       if (!p.alive && now >= p.respawnAt) {
         const s = spawnPos(room, p.team);
-        p.x = s.x; p.z = s.z; p.y = 0; p.hp = 100; p.armor = 100; p.alive = true;
+        p.x = s.x; p.z = s.z; p.y = 0; p.hp = 100; p.armor = 100; p.alive = true; p.protectUntil = now + 1500;
         if (p.ws.readyState === 1)
           p.ws.send(JSON.stringify({ t: 'respawn', x: p.x, z: p.z, yaw: p.team === 'alpha' ? 0 : Math.PI }));
       }
     }
     tickBots(room, now, dt);
     broadcast(room, {
-      t: 'snap', map: room.map, score: room.score, endsAt: room.endsAt,
-      humans: room.players.size,
-      players: allEntities(room).map(publicState),
+      t: 'snap', s: [room.score.alpha, room.score.bravo], e: room.endsAt,
+      h: room.players.size,
+      p: allEntities(room).map(e2 => leanState(e2, now)),
     });
   }
 }, 90);
 
 /* ---------------- WebSocket ---------------- */
-const wss = new WebSocketServer({ server });
+/* Compressão leve do WebSocket: corta a maior parte da banda da partida
+ * (snapshots repetitivos comprimem muito) sem pesar na CPU fraca do
+ * plano grátis (nível 3, só mensagens acima de 256 bytes). */
+const wss = new WebSocketServer({
+  server,
+  perMessageDeflate: {
+    threshold: 256,
+    zlibDeflateOptions: { level: 3, memLevel: 7 },
+    zlibInflateOptions: { chunkSize: 16 * 1024 },
+  },
+});
 wss.on('connection', (ws) => {
   let me = null, room = null, lastHitAt = 0;
   ws.on('message', (raw) => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
+    if (m.t === 'lobby' && !me) {
+      // lista de salas p/ o lobby: leve, sob demanda, sem dados sensíveis
+      const list = [...rooms.values()]
+        .filter(r => r.players.size > 0)
+        .sort((a, b) => b.players.size - a.players.size)
+        .slice(0, 30)
+        .map(r => ({
+          code: r.code, map: r.map, humans: r.players.size,
+          total: r.players.size + r.bots.size,
+          alpha: humanCount(r, 'alpha'), bravo: humanCount(r, 'bravo'),
+          names: [...r.players.values()].slice(0, 6).map(p2 => p2.name),
+          endsIn: Math.max(0, Math.round((r.endsAt - Date.now()) / 1000)),
+        }));
+      ws.send(JSON.stringify({ t: 'rooms', rooms: list }));
+      return;
+    }
     if (m.t === 'join' && !me) {
       const code = cleanRoomCode(m.room);
       room = rooms.get(code);
       if (!room) { room = makeRoom(code, m.map); rooms.set(code, room); }
+      if (room.players.size >= TEAM_SIZE * 2) {
+        ws.send(JSON.stringify({ t: 'error', error: 'Sala cheia (10 jogadores). Escolhe outra no lobby.' }));
+        room = null;
+        return;
+      }
       const team = humanCount(room, 'alpha') <= humanCount(room, 'bravo') ? 'alpha' : 'bravo';
       const s = spawnPos(room, team);
       const accountUser = userForToken(m.token);
@@ -420,7 +522,7 @@ wss.on('connection', (ws) => {
         name: accountUser || cleanName(m.name), skin: cleanSkin(m.skin),
         x: s.x, y: 0, z: s.z, yaw: team === 'alpha' ? 0 : Math.PI, pitch: 0,
         hp: 100, armor: 100, alive: true, weapon: 'm4', moving: 0,
-        kills: 0, deaths: 0, respawnAt: 0,
+        kills: 0, deaths: 0, respawnAt: 0, protectUntil: Date.now() + 1500,
       };
       room.players.set(me.id, me);
       balanceBots(room);
@@ -429,8 +531,10 @@ wss.on('connection', (ws) => {
         x: me.x, z: me.z, yaw: me.yaw,
         score: room.score, endsAt: room.endsAt, humans: room.players.size,
         name: me.name, account: me.account,
+        roster: rosterOf(room),
       }));
       broadcast(room, { t: 'join', name: me.name, team, humans: room.players.size, map: room.map });
+      sendRoster(room);
       return;
     }
     if (!me || !room) return;
@@ -454,7 +558,8 @@ wss.on('connection', (ws) => {
       if (!victim || victim.team === me.team) return;
       const dist = Math.hypot(victim.x - me.x, victim.z - me.z);
       if (dist > 130) return;
-      applyDamage(room, me, victim, +m.dmg || 10, !!m.headshot, String(m.weapon || me.weapon).slice(0, 12));
+      const res = applyDamage(room, me, victim, +m.dmg || 10, !!m.headshot, String(m.weapon || me.weapon).slice(0, 12));
+      if (res) ws.send(JSON.stringify({ t: 'hitok', headshot: !!m.headshot, killed: res.killed }));
     } else if (m.t === 'nade') {
       const gx = Math.max(-58, Math.min(58, +m.x || 0));
       const gz = Math.max(-58, Math.min(58, +m.z || 0));
@@ -472,7 +577,7 @@ wss.on('connection', (ws) => {
     if (me && room) {
       room.players.delete(me.id);
       broadcast(room, { t: 'leave', name: me.name, humans: room.players.size });
-      if (room.players.size > 0) balanceBots(room);
+      if (room.players.size > 0) { balanceBots(room); sendRoster(room); }
     }
   });
 });
